@@ -299,8 +299,10 @@ static int configure_spu_button(int feel, int loaded_slots, int enable_multi) {
     return (kr1 == 0 && kr2 == 0) ? 0 : -1;
 }
 
-static int apply_click(int option, int boost_pct, int enable_multi) {
-    int feel = option - 1;
+/* trigger 1-3 = iOS's BRGlobalConfigForceFeelKey 0-2: how hard the button must be pressed before it clicks. iOS 10's
+   backboardd always uses the click style's own value (style 3 = firmest), which makes a strong click also a late one. */
+static int apply_click(int option, int boost_pct, int trigger, int enable_multi) {
+    int feel = trigger - 1;
     int variant = option;
     int loaded = setup_maggie_haptics(variant, boost_pct);
     if (loaded != 4) return 1;
@@ -311,10 +313,11 @@ static int apply_click(int option, int boost_pct, int enable_multi) {
 }
 
 /* Settings page wins over the job's arguments */
-static void read_click(int def_option, int def_boost, int *option, int *boost_pct) {
+static void read_click(int def_option, int def_boost, int *option, int *boost_pct, int *trigger) {
     const void *prefs = plus_prefs_load(PLUS_PREFS_PATH);
     *option = plus_prefs_int(prefs, "homeClickStyle", def_option, 1, 3);
     *boost_pct = plus_prefs_int(prefs, "homeClickStrength", def_boost, 25, 100);
+    *trigger = plus_prefs_int(prefs, "homeClickTrigger", 1, 1, 3);
     if (prefs) CFRelease(prefs);
 }
 
@@ -340,9 +343,9 @@ int main(int argc, char **argv) {
     if (argc > 3) enable_multi = atoi(argv[3]) ? 1 : 0;
     int watch = argc > 4 && !strcmp(argv[4], "watch");
 
-    int option, boost_pct;
-    read_click(def_option, def_boost, &option, &boost_pct);
-    if (apply_click(option, boost_pct, enable_multi)) return 1;
+    int option, boost_pct, trigger;
+    read_click(def_option, def_boost, &option, &boost_pct, &trigger);
+    if (apply_click(option, boost_pct, trigger, enable_multi)) return 1;
     if (!watch) return 0;
 
     int nfd = -1, token = 0;
@@ -356,9 +359,9 @@ int main(int argc, char **argv) {
             if (read(nfd, &t, sizeof t) <= 0) nfd = -1;
             usleep(300000);                       /* let Settings finish writing the file */
         }
-        int o, b;
-        read_click(def_option, def_boost, &o, &b);
-        if (o == option && b == boost_pct) continue;
-        if (apply_click(o, b, enable_multi) == 0) { option = o; boost_pct = b; }
+        int o, b, t;
+        read_click(def_option, def_boost, &o, &b, &t);
+        if (o == option && b == boost_pct && t == trigger) continue;
+        if (apply_click(o, b, t, enable_multi) == 0) { option = o; boost_pct = b; trigger = t; }
     }
 }
