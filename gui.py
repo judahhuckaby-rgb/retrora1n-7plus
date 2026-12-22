@@ -47,8 +47,8 @@ TRY_MESSAGES = (
     ("Connected to com.apple.mobile.restored", "Copying iOS to the iPhone",
      "It's past the part that gets stuck. This takes a few minutes."),
     ("USB: none", "Waiting for iOS 6",
-     "It gets stuck here a lot. When it works, it takes about 10 seconds.\n"
-     "If the iPhone still says \"Booting\" after that, it needs a restart:\npress the button and put it in DFU mode again."),
+     "It gets stuck here a lot. When it works, it takes about 15 seconds.\n"
+     "If the iPhone still says \"Booting\" after 30, it needs a restart:\npress the button and put it in DFU mode again."),
 )
 FINISHED = {
     "build": ("iOS 6 is ready", "Next, put it on the iPhone."),
