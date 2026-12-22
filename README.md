@@ -9,20 +9,24 @@ A fork of [retrora1n](https://github.com/epf78tv/retrora1n) for the iPhone 7, wh
 ## Requirements
 - iPhone 7 Plus, connected through USB-A (a hub or dock is fine). Straight USB-C often doesn't work for DFU exploits.
 - macOS with Xcode Command Line Tools (about 3 GB)
-- Python 3.10+
+- Python 3.10+ from [python.org](https://python.org) (Homebrew's Python can't open windows unless you add `python-tk`)
 - About 17.5 GB free the first time. 8.5 GB of it stays in use: the downloads and the finished image.
 
-Everything else is downloaded for you into `inputs/ipsw`. The script says how much space it needs before it starts.
+Everything else is downloaded for you into `inputs/ipsw`. You're told how much space it needs before it starts.
 
 ## Usage
 Download using the green "Code" button in the repo to download the code zip and extract it.
 
-Double-click **retrora1n.command**:
-- Press **1** to download everything and build the iOS 6 image. A few minutes after the downloads.
-- Press **2** to install (put the phone in DFU when prompted).
-- Press **3** to boot after installation and every time the phone restarts.
+Double-click **retrora1n.command**. It opens a window that says how much space you need and has three steps:
+1. **Get iOS 6 ready** downloads everything and builds the iOS 6 image. A few minutes after the downloads.
+2. **Put it on the iPhone** erases the phone and installs iOS 6.
+3. **Start the iPhone**, now and every time the phone restarts.
 
-**Several tries are normal.** A stuck step gives up by itself and starts again. If you don't want to wait for that, press **Ctrl-C**: it ends only the current try. Replugging the cable between tries helps.
+The window shows you how to enter DFU mode, with a countdown.
+
+**Several tries are normal.** A stuck step gives up by itself and starts again. If you don't want to wait for that, press **It's stuck, try again**. Replugging the cable between tries helps.
+
+Prefer Terminal? `python3 build.py build`, `install` and `boot` do the same. There, Ctrl-C ends the current try.
 
 Coming from a newer iOS, the install first puts stock iOS 10.3.3 on the phone. Without that the iOS 6 restore never starts.
 
