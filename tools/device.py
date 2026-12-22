@@ -503,8 +503,13 @@ def boot(cache, log=None, offline=False, attempts=5):
             command = [
                 turdus / "bin" / "turdusra1n",
                 "-t", files["iboot"], "-i", files["sep_img4"], "-p", files["sep_im4p"],
-                "-k", pongo, "-K", kpf, "-V", "-e", BOOTARGS,
             ]
+            # turdus's own Pongo by default: every kernel handoff that has worked on this 7 Plus (restores of
+            # 11.4.1-14.8, 10.3.3 and this 10.2.1) used it; with the patched one (usb_teardown NOP) restores never
+            # reached restore mode and iOS 6 boots froze at "Booting". PATCHED_PONGO=1 brings it back.
+            if os.environ.get("PATCHED_PONGO") == "1":
+                command += ["-k", pongo]
+            command += ["-K", kpf, "-V", "-e", BOOTARGS]
             pwn_at = [None]
 
             def watch(line, _master, _proc):
