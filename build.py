@@ -40,8 +40,22 @@ def mounted(dmg, *, owners):
         if not mount.is_mount():
             mount.rmdir()
 
-def volumes(inputs, stock, donor, output, release, ipsw):
-    with mounted(stock, owners=True) as original, mounted(donor, owners=False) as hardware:
+@contextmanager
+def fallback_donors(cache):
+    import staging
+    dmg = Path(cache) / model.FALLBACK_DONOR
+    if not dmg.is_file():
+        yield
+        return
+    with mounted(dmg, owners=False) as extra:
+        staging.FALLBACK_DONORS.append(extra)
+        try:
+            yield
+        finally:
+            staging.FALLBACK_DONORS.remove(extra)
+
+def volumes(inputs, stock, donor, output, release, ipsw, cache):
+    with mounted(stock, owners=True) as original, mounted(donor, owners=False) as hardware, fallback_donors(cache):
         board.configure(inputs, original, hardware, release, ipsw)
         subprocess.run([
             sys.executable, "-B", TOOLS / "build_flash_image.py",
@@ -74,7 +88,7 @@ def build(cache, offline, output):
                 raise ValueError("unexpected iOS 6 rootfs image")
         donor = work / "donor.dmg"
         sources.unpack(ipsw, member, donor)
-        volumes(work, stock, donor, work / "volumes", release, ipsw)
+        volumes(work, stock, donor, work / "volumes", release, ipsw, cache)
         system = work / "system.dmg"
         image.build_os_dmg(work, system, work / "volumes")
         print("Patching A10 kernelcache (identical for D10/D11)...", flush=True)

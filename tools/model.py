@@ -37,5 +37,10 @@ IPSW_SIZE = 2655055144
 IPSW_SHA256 = "4a13324146765e65d3fc294abd7a9964bb140178fa876e16d27b98054f0e822d"
 OUTPUT = "out/D11-unsigned.ipsw"
 
+# Fallback donor for Skeuse release files the 7 Plus OS image lacks (2 x 568h@2x PNGs in iPhotoMigrationSupport, plus
+# carrier bundles): the iPhone SE 10.2.1 OS image, the source Skeuse's release manifest was built from. Optional; used
+# when present in the IPSW cache (inputs/ipsw).
+FALLBACK_DONOR = "058-67114-028.dmg"
+
 # Panel sizes IOMobileFramebuffer may report on this phone (the 1080x1920 panel, or the 1242x2208 canvas)
 PANELS = ((1080, 1920), (1242, 2208))
