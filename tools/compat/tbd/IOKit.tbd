@@ -4,5 +4,5 @@ targets: [ armv7s-ios ]
 install-name: /System/Library/Frameworks/IOKit.framework/IOKit
 exports:
   - targets: [ armv7s-ios ]
-    symbols: [ _IORegistryEntryCreateCFProperty ]
+    symbols: [ _IORegistryEntryCreateCFProperty, _IORegistryEntrySearchCFProperty ]
 ...

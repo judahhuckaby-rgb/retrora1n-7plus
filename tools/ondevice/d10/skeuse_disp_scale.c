@@ -12,6 +12,9 @@ extern const char *_dyld_get_image_name(uint32_t i);
 extern void _dyld_register_func_for_add_image(void (*f)(const struct mach_header *, intptr_t));
 
 #define OFF_PATH          "/private/var/tmp/skeuse_no_dispscale"
+#define LOG_PATH          "/private/var/tmp/skeuse_disp_scale.log"   /* written only if this file already exists */
+#define CONF_PATH         "/private/var/tmp/skeuse_disp_scale.conf"  /* optional "W H": destination size to scale to */
+#define DUMP_TRIGGER      "/private/var/tmp/skeuse_dump_frame"       /* if present: save the next swapped surface once */
 
 #define FN_GETSIZE        0x34fdf0c9u
 #define FN_SWAPLAYER      0x34fdf111u
@@ -41,8 +44,9 @@ extern void _dyld_register_func_for_add_image(void (*f)(const struct mach_header
    1242x2208 canvas if IOMobileFramebuffer reports that). All are ~16:9 like the 640x1136 iOS 6 layout. */
 static const float k_panels[][2] = { { 750.0f, 1334.0f }, { 1080.0f, 1920.0f }, { 1242.0f, 2208.0f } };
 static volatile float g_phys_w, g_phys_h;   /* the size this phone's framebuffer reported (0 until seen) */
-#define PHYS_W            (g_phys_w)
-#define PHYS_H            (g_phys_h)
+static float g_ovr_w, g_ovr_h;              /* CONF_PATH override (0 = none) */
+#define PHYS_W            (g_ovr_w > 0.0f ? g_ovr_w : g_phys_w)
+#define PHYS_H            (g_ovr_h > 0.0f ? g_ovr_h : g_phys_h)
 #define SCALE_X           (PHYS_W / LOGICAL_W)
 #define SCALE_Y           (PHYS_H / LOGICAL_H)
 
@@ -59,6 +63,37 @@ static unsigned *g_task_self;
 static volatile uint32_t g_hooked_mask;
 
 static void *volatile g_scaled_fb[4];
+
+/* debug log: touch LOG_PATH, restart backboardd, read it. Bounded so it can't fill the disk. */
+static int g_logfd = -2;
+static volatile int g_lognum;
+static void dlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void dlog(const char *fmt, ...) {
+    if (g_logfd == -2) {
+        int (*open_)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
+        g_logfd = open_ ? open_(LOG_PATH, 0x0001 | 0x0008 /* O_WRONLY|O_APPEND */) : -1;
+    }
+    if (g_logfd < 0 || g_lognum > 400) return;
+    g_lognum++;
+    char buf[320];
+    int (*vsnprintf_)(char *, unsigned long, const char *, __builtin_va_list) =
+        (int (*)(char *, unsigned long, const char *, __builtin_va_list))dlsym(RTLD_DEFAULT, "vsnprintf");
+    const char *(*getprogname_)(void) = (const char *(*)(void))dlsym(RTLD_DEFAULT, "getprogname");
+    if (!vsnprintf_) return;
+    int n = 0;
+    if (getprogname_) {
+        const char *me = getprogname_();
+        while (me && *me && n < 40) buf[n++] = *me++;
+        buf[n++] = ':'; buf[n++] = ' ';
+    }
+    __builtin_va_list ap; __builtin_va_start(ap, fmt);
+    int m = vsnprintf_(buf + n, sizeof buf - n - 1, fmt, ap);
+    __builtin_va_end(ap);
+    if (m < 0) return;
+    n += m < (int)(sizeof buf - n - 1) ? m : (int)(sizeof buf - n - 2);
+    buf[n++] = '\n';
+    write(g_logfd, buf, n);
+}
 
 static inline int is_d10_phys_size(float w, float h) {
     for (unsigned i = 0; i < sizeof k_panels / sizeof k_panels[0]; i++) {
@@ -101,6 +136,7 @@ static inline uint32_t f2u(float f) { union { uint32_t u; float f; } v; v.f = f;
 
 static int w_getsize(void *fb, float *sz) {
     int r = g_real_getsize(fb, sz);
+    if (sz) dlog("getsize fb=%p rc=%d real=%.0fx%.0f", fb, r, sz[0], sz[1]);
     if (r == 0 && sz && is_d10_phys_size(sz[0], sz[1])) {
         remember_scaled_fb(fb);
         sz[0] = LOGICAL_W;
@@ -109,10 +145,40 @@ static int w_getsize(void *fb, float *sz) {
     return r;
 }
 
+static void dump_surface(void *surf) {
+    int (*access_)(const char *, int) = (int (*)(const char *, int))dlsym(RTLD_DEFAULT, "access");
+    if (!access_ || access_(DUMP_TRIGGER, 0) != 0) return;
+    int (*unlink_)(const char *) = (int (*)(const char *))dlsym(RTLD_DEFAULT, "unlink");
+    if (unlink_) unlink_(DUMP_TRIGGER);
+    void *h = dlopen("/System/Library/PrivateFrameworks/IOSurface.framework/IOSurface", 1);
+    if (!h) { dlog("dump: no IOSurface"); return; }
+    int (*lock)(void *, uint32_t, uint32_t *) = (int (*)(void *, uint32_t, uint32_t *))dlsym(h, "IOSurfaceLock");
+    int (*unlock)(void *, uint32_t, uint32_t *) = (int (*)(void *, uint32_t, uint32_t *))dlsym(h, "IOSurfaceUnlock");
+    void *(*base)(void *) = (void *(*)(void *))dlsym(h, "IOSurfaceGetBaseAddress");
+    size_t (*bpr)(void *) = (size_t (*)(void *))dlsym(h, "IOSurfaceGetBytesPerRow");
+    size_t (*wid)(void *) = (size_t (*)(void *))dlsym(h, "IOSurfaceGetWidth");
+    size_t (*hei)(void *) = (size_t (*)(void *))dlsym(h, "IOSurfaceGetHeight");
+    uint32_t (*fmt)(void *) = (uint32_t (*)(void *))dlsym(h, "IOSurfaceGetPixelFormat");
+    if (!lock || !unlock || !base || !bpr || !wid || !hei) { dlog("dump: missing IOSurface symbols"); return; }
+    if (lock(surf, 1, 0)) { dlog("dump: lock failed"); return; }
+    size_t w = wid(surf), hh = hei(surf), stride = bpr(surf);
+    char path[128];
+    int (*snprintf_)(char *, unsigned long, const char *, ...) = (int (*)(char *, unsigned long, const char *, ...))dlsym(RTLD_DEFAULT, "snprintf");
+    int (*open_)(const char *, int, ...) = (int (*)(const char *, int, ...))dlsym(RTLD_DEFAULT, "open");
+    snprintf_(path, sizeof path, "/private/var/tmp/frame_%zux%zu_%zu_%08x.raw", w, hh, stride, fmt ? fmt(surf) : 0);
+    int fd = open_(path, 0x0001 | 0x0200 | 0x0400, 0644);   /* O_WRONLY|O_CREAT|O_TRUNC */
+    if (fd >= 0) { write(fd, base(surf), stride * hh); close(fd); }
+    unlock(surf, 1, 0);
+    dlog("dump: %s (fd=%d)", path, fd);
+}
+
 static int w_swaplayer(void *fb, int layer, void *surf,
                        uint32_t s0, uint32_t s1, uint32_t s2, uint32_t s3,
                        uint32_t d0, uint32_t d1, uint32_t d2, uint32_t d3,
                        uint32_t flags) {
+    dlog("swap fb=%p layer=%d surf=%p src=(%.1f,%.1f %.1fx%.1f) dst=(%.1f,%.1f %.1fx%.1f) flags=0x%x phys=%.0fx%.0f",
+         fb, layer, surf, u2f(s0), u2f(s1), u2f(s2), u2f(s3), u2f(d0), u2f(d1), u2f(d2), u2f(d3), flags, g_phys_w, g_phys_h);
+    if (surf && layer == 0) dump_surface(surf);
     if (surf && should_scale_fb(fb) && g_phys_w > 0.0f) {
         float dx = u2f(d0), dy = u2f(d1), dw = u2f(d2), dh = u2f(d3);
         if (dw > 0.0f && dh > 0.0f) {
@@ -124,6 +190,7 @@ static int w_swaplayer(void *fb, int layer, void *surf,
             if (dx < 0.5f && dx > -0.5f && dw > PHYS_W - 1.0f && dw < PHYS_W + 1.0f) { dx = 0.0f; dw = PHYS_W; }
             if (dy < 0.5f && dy > -0.5f && dh > PHYS_H - 1.0f && dh < PHYS_H + 1.0f) { dy = 0.0f; dh = PHYS_H; }
             d0 = f2u(dx); d1 = f2u(dy); d2 = f2u(dw); d3 = f2u(dh);
+            dlog("  -> dst=(%.1f,%.1f %.1fx%.1f)", dx, dy, dw, dh);
         }
     }
     return g_real_swaplayer(fb, layer, surf, s0, s1, s2, s3, d0, d1, d2, d3, flags);
@@ -132,6 +199,7 @@ static int w_swaplayer(void *fb, int layer, void *surf,
 static int patch_slot(uint32_t ptr_va, uint32_t expect_fn_va, uint32_t slide, void *replacement, void **saved_out) {
     void **slot = (void **)(uintptr_t)(ptr_va + slide);
     uint32_t cur = (uint32_t)(uintptr_t)*slot;
+    dlog("slot %#x+%#x: cur=%#x expect=%#x", ptr_va, slide, cur, expect_fn_va + slide);
     if (cur == (uint32_t)(uintptr_t)replacement) return 1;
     if (cur != expect_fn_va + slide) return 0;
     if (g_vm_protect(*g_task_self, (ptr_va + slide) & ~0xfffu, 0x1000, 0, 3 )) return 0;
@@ -185,6 +253,20 @@ static void skeuse_disp_scale_init(void) {
     g_task_self = (unsigned *)dlsym(RTLD_DEFAULT, "mach_task_self_");
     if (!g_vm_protect || !g_task_self) return;
 
+    {   /* optional override: CONF_PATH holds "W H" (e.g. "640 1136" = no enlargement) */
+        int cfd = open_(CONF_PATH, 0);
+        if (cfd >= 0) {
+            char cb[32] = {0};
+            long n = read(cfd, cb, sizeof cb - 1);
+            close(cfd);
+            int w = 0, h = 0, i = 0;
+            while (i < n && cb[i] >= '0' && cb[i] <= '9') w = w * 10 + (cb[i++] - '0');
+            while (i < n && (cb[i] < '0' || cb[i] > '9')) i++;
+            while (i < n && cb[i] >= '0' && cb[i] <= '9') h = h * 10 + (cb[i++] - '0');
+            if (w > 0 && h > 0) { g_ovr_w = (float)w; g_ovr_h = (float)h; }
+            dlog("conf override %dx%d", w, h);
+        }
+    }
     _dyld_register_func_for_add_image(on_add_image);
 
     const char *(*getprogname_)(void) = (const char *(*)(void))dlsym(RTLD_DEFAULT, "getprogname");
