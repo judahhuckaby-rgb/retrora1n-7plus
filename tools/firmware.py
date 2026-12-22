@@ -9,13 +9,13 @@ import time
 from zipfile import ZipFile
 
 try:
-    from . import im4p, volume_check
+    from . import im4p, model, volume_check
     from .kernel import (
         DESCRIPTION, FOURCC, PATCHED_KERNEL, PATCHED_KERNEL_NAME, PATCHED_RAW,
         STOCK_KERNEL, STOCK_KERNEL_NAMES,
     )
 except ImportError:
-    import im4p, volume_check
+    import im4p, model, volume_check
     from kernel import (
         DESCRIPTION, FOURCC, PATCHED_KERNEL, PATCHED_KERNEL_NAME, PATCHED_RAW,
         STOCK_KERNEL, STOCK_KERNEL_NAMES,
@@ -122,12 +122,9 @@ IOS6 = Firmware(
     "iPhone5,1_6.1.4_10B350_Restore.ipsw", 1037550400,
     "02f6073dbef688185f721455b795efd9501babd2976c8d2def70fdd9abadf20e",
     "10B350", ("n41ap",))
-D10 = Firmware(
-    "https://secure-appldnld.apple.com/ios10.2.1/031-96718-20170112-61545B16-D81D-11E6-8024-EC01D55B5B9D/"
-    "iPhone_7_10.2.1_14D27_Restore.ipsw", 2477896685,
-    "e42a25209a78423437db3dca564c3e233e96ace2456958e4906d1d4a3bff4a46",
-    "14D27", ("d10ap", "d101ap"))
-D10_PRODUCTS = ("iPhone9,1", "iPhone9,3")
+# this fork: the iPhone 7 Plus IPSW (upstream: iPhone_7_10.2.1_14D27_Restore.ipsw for d10ap/d101ap)
+D10 = Firmware(model.IPSW_URL, model.IPSW_SIZE, model.IPSW_SHA256, "14D27", model.BOARDS)
+D10_PRODUCTS = model.PRODUCTS
 
 def package(stock, member, image, kernel, output):
     kernel = bytes(kernel)
@@ -144,7 +141,7 @@ def package(stock, member, image, kernel, output):
                       if entry["Info"]["DeviceClass"] in D10.boards]
         present = {entry["Info"]["DeviceClass"] for entry in identities}
         if present != set(D10.boards) or member not in source.namelist():
-            raise ValueError("missing D10/D101 identity in donor IPSW")
+            raise ValueError(f"missing {'/'.join(model.BOARDS)} identity in donor IPSW")
         for entry in identities:
             c = entry["Manifest"]
             if c["OS"]["Info"]["Path"] != member:
@@ -189,11 +186,11 @@ def check_archive(path):
                           if item["Info"]["DeviceClass"] in D10.boards]
             supported = set(manifest.get("SupportedProductTypes", []))
             if manifest["ProductBuildVersion"] != D10.build or not components or not (supported & set(D10_PRODUCTS)):
-                raise ValueError("not a 14D27 iPhone 7 IPSW")
+                raise ValueError(f"not a 14D27 {model.NAME} IPSW")
             systems = {(item["OS"]["Info"]["Path"], item["OS"]["Digest"]) for item in components}
             kernels = {(item["KernelCache"]["Info"]["Path"], item["KernelCache"]["Digest"]) for item in components}
             if len(systems) != 1 or not kernels:
-                raise ValueError("inconsistent D10/D101 identities")
+                raise ValueError("inconsistent device identities")
             system, expected_os = systems.pop()
             with archive.open(system) as src:
                 if digest(src, _digest_alg(expected_os)) != expected_os:
@@ -210,13 +207,13 @@ def check_archive(path):
                         raise ValueError("unrecognized stock kernel")
                 return "stock"
             if len(kernels) != 1:
-                raise ValueError("inconsistent D10/D101 identities")
+                raise ValueError("inconsistent device identities")
             kernel_path, expected_kernel = kernels.pop()
             kernel = archive.read(kernel_path)
             if hashlib.new(_digest_alg(expected_kernel), kernel).digest() != expected_kernel:
                 raise ValueError("kernel digest mismatch")
             if kernel_path != PATCHED_KERNEL_NAME or hashlib.sha256(kernel).hexdigest() != PATCHED_KERNEL:
-                raise ValueError("kernel does not match pinned D10 kernelcache")
+                raise ValueError("kernel does not match the pinned A10 kernelcache")
             parsed = im4p.parse(kernel)
             if parsed.fourcc != FOURCC or parsed.description != DESCRIPTION:
                 raise ValueError("bad kernel IM4P")

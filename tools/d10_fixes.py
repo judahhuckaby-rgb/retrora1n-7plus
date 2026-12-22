@@ -17,7 +17,12 @@ PATCHED_ARM64_CACHE_SHA256 = (
 )
 
 LOCATIOND_OFFSET = 0x0038A07D
-LOCATIOND_BOARDS = (b"N69\0", b"N43\0", b"D10\0")
+try:
+    from . import model
+except ImportError:
+    import model
+
+LOCATIOND_BOARDS = (b"N69\0", b"N43\0", b"D10\0", model.BOARD + b"\0")
 
 def _code_directory(data):
     if len(data) < 32 or struct.unpack_from("<I", data, 0)[0] != 0xFEEDFACE:
@@ -207,9 +212,9 @@ def patch_locationd_bytes(data):
     if len(data) < end:
         raise ValueError("locationd is too small")
     current = bytes(data[LOCATIOND_OFFSET:end])
-    if current == b"D10\0":
+    if current == model.BOARD + b"\0":
         return bytes(data), False
     if current not in LOCATIOND_BOARDS:
         raise ValueError(f"locationd board string is unexpected: {current!r}")
-    data[LOCATIOND_OFFSET:end] = b"D10\0"
+    data[LOCATIOND_OFFSET:end] = model.BOARD + b"\0"
     return bytes(data), True

@@ -3,7 +3,7 @@ set -u
 cd "$(dirname "$0")" || exit 1
 export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$PATH"
 
-DEFAULT_OUT="out/D10-unsigned.ipsw"
+DEFAULT_OUT="out/D11-unsigned.ipsw"
 last=0
 
 if ! xcode-select -p >/dev/null 2>&1; then

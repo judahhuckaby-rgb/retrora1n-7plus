@@ -3,13 +3,14 @@ import plistlib
 from zipfile import ZipFile
 
 try:
-    from . import im4p, kernel_patch
+    from . import im4p, kernel_patch, model
 except ImportError:
-    import im4p, kernel_patch
+    import im4p, kernel_patch, model
 
-STOCK_KERNEL_NAME = "kernelcache.release.d10"
-STOCK_KERNEL_NAMES = ("kernelcache.release.d10", "kernelcache.release.d101")
-PATCHED_KERNEL_NAME = "kernelcache.skeuse.d10"
+# The 14D27 A10 kernelcache is byte-identical for d10/d101 and d11/d111, so the hashes below and apply_d10 hold.
+STOCK_KERNEL_NAME = model.KERNEL
+STOCK_KERNEL_NAMES = model.KERNELS
+PATCHED_KERNEL_NAME = "kernelcache.skeuse.d11"
 STOCK_KERNEL = "67fda10a823dcc4b45c360218badf0f3ae0454b42cb9badc1d120a6a7dba1240"
 PATCHED_KERNEL = "22caa34d70384363a9bba8f094d31f72a2c2162a8de9b8339181ab3c5c2280c3"
 STOCK_RAW = "a61a1d84cb0ef3673a8966ca811a52ff3d5666aac2672149d36572e7cc36a0ab"
@@ -26,10 +27,10 @@ def extract_stock(ipsw):
         paths = {
             bi["Manifest"]["KernelCache"]["Info"]["Path"]
             for bi in manifest["BuildIdentities"]
-            if bi["Info"]["DeviceClass"] == "d10ap"
+            if bi["Info"]["DeviceClass"] == model.KERNEL_BOARD
         }
         if paths != {STOCK_KERNEL_NAME}:
-            raise ValueError(f"unexpected D10 kernelcache in donor: {paths}")
+            raise ValueError(f"unexpected {model.KERNEL_BOARD} kernelcache in donor: {paths}")
         data = archive.read(STOCK_KERNEL_NAME)
     if _sha256(data) != STOCK_KERNEL:
         raise ValueError("stock kernelcache SHA-256 mismatch")

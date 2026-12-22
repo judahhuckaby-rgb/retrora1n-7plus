@@ -19,9 +19,9 @@ import unicodedata
 from zipfile import ZipFile
 
 try:
-    from . import device, dmgio
+    from . import device, dmgio, model
 except ImportError:
-    import device, dmgio
+    import device, dmgio, model
 
 KIT_URL = "https://github.com/LukeZGD/Legacy-iOS-Kit/archive/refs/heads/main.tar.gz"
 RD_BUILD = "19H422"
@@ -288,9 +288,9 @@ def extract_var_tar_gz(ipsw_path, out_path, log=None):
         manifest = plistlib.loads(archive.read("BuildManifest.plist"))
         paths = {item["Manifest"]["OS"]["Info"]["Path"]
                  for item in manifest["BuildIdentities"]
-                 if item["Info"]["DeviceClass"] in ("d10ap", "d101ap")}
+                 if item["Info"]["DeviceClass"] in model.BOARDS}
         if len(paths) != 1:
-            raise ValueError("missing D10/D101 OS entry in BuildManifest")
+            raise ValueError(f"missing {'/'.join(model.BOARDS)} OS entry in BuildManifest")
         info = archive.getinfo(paths.pop())
         if info.compress_type == 0:
             with ipsw_path.open("rb") as raw:

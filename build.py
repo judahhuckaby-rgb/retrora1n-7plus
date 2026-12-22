@@ -17,11 +17,12 @@ import firmware
 import hardware as board
 import image
 import kernel
+import model
 import ramdisk
 import sources
 
 STOCK_HASH = "b1f0a0b7f96ec5639db532409bbd481a6afff32b23d6c2c9de818ced99debbb4"
-DEFAULT_OUTPUT = Path("out/D10-unsigned.ipsw")
+DEFAULT_OUTPUT = Path(model.OUTPUT)
 
 @contextmanager
 def mounted(dmg, *, owners):
@@ -76,7 +77,7 @@ def build(cache, offline, output):
         volumes(work, stock, donor, work / "volumes", release, ipsw)
         system = work / "system.dmg"
         image.build_os_dmg(work, system, work / "volumes")
-        print("Patching D10 kernelcache...", flush=True)
+        print("Patching A10 kernelcache (identical for D10/D11)...", flush=True)
         patched = kernel.build(ipsw)
         candidate = work / "unsigned.ipsw"
         firmware.package(ipsw, member, system, patched, candidate)
@@ -88,14 +89,14 @@ def build(cache, offline, output):
 def check(path):
     kind = firmware.check_archive(path)
     if kind == "patched":
-        print("D10AP/D101AP / 14D27 — IPSW OK (patched kernel + rootfs).")
+        print(f"{'/'.join(model.HWMODELS)} / 14D27 — IPSW OK (patched kernel + rootfs).")
     else:
-        print("D10AP/D101AP / 14D27 — stock unpatched kernel (cannot install/boot).")
+        print(f"{'/'.join(model.HWMODELS)} / 14D27 — stock unpatched kernel (cannot install/boot).")
     return kind
 
 def confirm_erase(archive):
     print()
-    print("WARNING: ERASES ALL DATA on the connected iPhone 7 (iPhone9,1 / iPhone9,3).")
+    print(f"WARNING: ERASES ALL DATA on the connected {model.NAME} ({' / '.join(model.PRODUCTS)}).")
     print(f"IPSW: {archive}")
     try:
         answer = input("Type ERASE to continue (Enter cancels): ")

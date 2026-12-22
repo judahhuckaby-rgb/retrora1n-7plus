@@ -59,6 +59,8 @@ static void *rewrite_client_info(void *nsstr) {
     if (!s) return nsstr;
     const char *hit = strstr(s, "iPhone9,1");
     if (!hit) hit = strstr(s, "iPhone9,3");
+    if (!hit) hit = strstr(s, "iPhone9,2");
+    if (!hit) hit = strstr(s, "iPhone9,4");
     if (!hit) hit = strstr(s, "iPhone8,4");
     if (!hit) return nsstr;
     char buf[256];

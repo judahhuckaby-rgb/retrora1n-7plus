@@ -37,8 +37,12 @@ extern void _dyld_register_func_for_add_image(void (*f)(const struct mach_header
 
 #define LOGICAL_W         640.0f
 #define LOGICAL_H         1136.0f
-#define PHYS_W            750.0f
-#define PHYS_H            1334.0f
+/* Physical framebuffer sizes this scaler takes over: iPhone 7 (750x1334) and iPhone 7 Plus (1080x1920 panel, or the
+   1242x2208 canvas if IOMobileFramebuffer reports that). All are ~16:9 like the 640x1136 iOS 6 layout. */
+static const float k_panels[][2] = { { 750.0f, 1334.0f }, { 1080.0f, 1920.0f }, { 1242.0f, 2208.0f } };
+static volatile float g_phys_w, g_phys_h;   /* the size this phone's framebuffer reported (0 until seen) */
+#define PHYS_W            (g_phys_w)
+#define PHYS_H            (g_phys_h)
 #define SCALE_X           (PHYS_W / LOGICAL_W)
 #define SCALE_Y           (PHYS_H / LOGICAL_H)
 
@@ -57,7 +61,15 @@ static volatile uint32_t g_hooked_mask;
 static void *volatile g_scaled_fb[4];
 
 static inline int is_d10_phys_size(float w, float h) {
-    return (w > 749.0f && w < 751.0f && h > 1333.0f && h < 1335.0f);
+    for (unsigned i = 0; i < sizeof k_panels / sizeof k_panels[0]; i++) {
+        if (w > k_panels[i][0] - 1.0f && w < k_panels[i][0] + 1.0f &&
+            h > k_panels[i][1] - 1.0f && h < k_panels[i][1] + 1.0f) {
+            g_phys_w = k_panels[i][0];
+            g_phys_h = k_panels[i][1];
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static inline void remember_scaled_fb(void *fb) {
@@ -101,7 +113,7 @@ static int w_swaplayer(void *fb, int layer, void *surf,
                        uint32_t s0, uint32_t s1, uint32_t s2, uint32_t s3,
                        uint32_t d0, uint32_t d1, uint32_t d2, uint32_t d3,
                        uint32_t flags) {
-    if (surf && should_scale_fb(fb)) {
+    if (surf && should_scale_fb(fb) && g_phys_w > 0.0f) {
         float dx = u2f(d0), dy = u2f(d1), dw = u2f(d2), dh = u2f(d3);
         if (dw > 0.0f && dh > 0.0f) {
             dx *= SCALE_X;
@@ -109,8 +121,8 @@ static int w_swaplayer(void *fb, int layer, void *surf,
             dw *= SCALE_X;
             dh *= SCALE_Y;
 
-            if (dx < 0.5f && dx > -0.5f && dw > 749.0f && dw < 751.0f) { dx = 0.0f; dw = PHYS_W; }
-            if (dy < 0.5f && dy > -0.5f && dh > 1333.0f && dh < 1335.0f) { dy = 0.0f; dh = PHYS_H; }
+            if (dx < 0.5f && dx > -0.5f && dw > PHYS_W - 1.0f && dw < PHYS_W + 1.0f) { dx = 0.0f; dw = PHYS_W; }
+            if (dy < 0.5f && dy > -0.5f && dh > PHYS_H - 1.0f && dh < PHYS_H + 1.0f) { dy = 0.0f; dh = PHYS_H; }
             d0 = f2u(dx); d1 = f2u(dy); d2 = f2u(dw); d3 = f2u(dh);
         }
     }
@@ -178,6 +190,6 @@ static void skeuse_disp_scale_init(void) {
     const char *(*getprogname_)(void) = (const char *(*)(void))dlsym(RTLD_DEFAULT, "getprogname");
     const char *me = getprogname_ ? getprogname_() : "?";
     if (g_hooked_mask && (!strcmp(me, "backboardd") || !strcmp(me, "SpringBoard"))) {
-        syslog(LOG_NOTICE, "skeuse_disp_scale[%s]: active mask=0x%x (640x1136 -> 750x1334)", me, g_hooked_mask);
+        syslog(LOG_NOTICE, "skeuse_disp_scale[%s]: active mask=0x%x (640x1136 -> panel size as reported)", me, g_hooked_mask);
     }
 }

@@ -15,7 +15,7 @@ case "${1:---status}" in
     *) exit 64 ;;
 esac
 [ "$(/usr/bin/id -u)" = 0 ] || exit 77
-case "$(/usr/sbin/sysctl -n hw.model)" in D10AP|d10ap|D101AP|d101ap) ;; *) exit 78 ;; esac
+case "$(/usr/sbin/sysctl -n hw.model)" in D10AP|d10ap|D101AP|d101ap|D11AP|d11ap|D111AP|d111ap) ;; *) exit 78 ;; esac
 job=com.apple.UserEventAgent-System
 agent_pid() {
     /bin/launchctl list | while read -r pid status label; do

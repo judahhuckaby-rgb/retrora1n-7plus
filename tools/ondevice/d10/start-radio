@@ -3,6 +3,8 @@ set -eu
 case "$(/usr/sbin/sysctl -n hw.model)" in
     D10AP)  family=Kristoff; prod=5308f5a2a893cd444946cab7aec4ab2eb4821aeb ;;
     D101AP) family=Elsa;     prod=a94c45df4cbe703d55f22864d18bdee9982d75ab ;;
+    D11AP)  family=Sven;     prod=9cb119b5ec7048720181a59cd70a45bd551efb15 ;;
+    D111AP) family=Olaf;     prod=a819bec4fdfaa9e3845d57122e334f6844aeabb7 ;;
     *) exit 69 ;;
 esac
 root=/usr/share/skeuse-d10-radio

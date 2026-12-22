@@ -9,6 +9,8 @@ import sys
 import tarfile
 import tempfile
 
+import model
+
 HERE = Path(__file__).resolve().parent
 DATA = "private/var/db/skeuse-d10-camera"
 CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7s"
@@ -22,6 +24,18 @@ RESOURCES = {
     "adc-thaos.bin.gz": "3e0bfdad8493d542b242191e6464589edf5a6aeb8ea18a94145efe918a9f6a52",
 }
 
+# hardware.replace_board writes model.BOARD into these slots of the armv7s cache; upstream's pinned cache hashes
+# were taken with "D10" there, so hash checks compare the upstream form of those bytes.
+BOARD_SLOTS = (0x0165CC5E, 0x017770E1)
+
+def as_upstream_board(data):
+    view = bytearray(data)
+    for offset in BOARD_SLOTS:
+        if bytes(view[offset:offset + 4]) != model.BOARD + b"\0":
+            raise ValueError(f"armv7s cache board slot {offset:#x} is not {model.BOARD!r}")
+        view[offset:offset + 4] = model.UPSTREAM_BOARD + b"\0"
+    return view
+
 def checked(path, digest):
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != digest:
@@ -31,7 +45,7 @@ def checked(path, digest):
 def audio_plugin(path):
     data = bytearray(checked(path, "6753595c1d0049610bf29ac83a37e70ae0f2e59fc49db99ef6c300563b68fefc"))
     for offset, value in (
-        (0x20D3D9, b"D10"),
+        (0x20D3D9, model.BOARD),
         (0x1802C6, bytes.fromhex("18e0")),
         (0x18032E, bytes.fromhex("18e0")),
         (0x180D98, bytes.fromhex("24e100bf")),
@@ -44,10 +58,12 @@ def audio_plugin(path):
     return data
 
 def camera_cache(path):
-    data = bytearray(checked(path, "303aa2c6f9461dbdb0c224d543c26c241b309ce78a4fa9ff5f49ad143efc56da"))
+    data = bytearray(path.read_bytes())
+    if hashlib.sha256(as_upstream_board(data)).hexdigest() != "303aa2c6f9461dbdb0c224d543c26c241b309ce78a4fa9ff5f49ad143efc56da":
+        raise ValueError(f"hash mismatch: {path}")
     data[0x3E9AA40] = ord("9")
     data[0x3E9AAAD] = ord("D")
-    if hashlib.sha256(data).hexdigest() != "e45cb7c37ed8519ddb9e209ec2154a751d2ed95da9cfa9a3b4d437927384b105":
+    if hashlib.sha256(as_upstream_board(data)).hexdigest() != "e45cb7c37ed8519ddb9e209ec2154a751d2ed95da9cfa9a3b4d437927384b105":
         raise ValueError("private cache hash mismatch")
     return data
 
@@ -72,7 +88,7 @@ def hardware_files(archive, tmp, donor, stage):
     for name, content, mode in bluetooth.files(stage, donor, tmp / "radio"):
         add(archive, name, content, mode)
 
-    root = donor / "Library/Audio/Tunings/D10/ButtonHaptics"
+    root = donor / f"Library/Audio/Tunings/{model.TUNINGS}/ButtonHaptics"
     for variant in (1, 2, 3):
         for click in ("SingleClick", "SecondClick"):
             for style in ("Normal", "Soft"):
@@ -98,8 +114,8 @@ def build(stage, donor, output):
         info = plistlib.loads((root / "System/Library/CoreServices/SystemVersion.plist").read_bytes())
         if info.get("ProductBuildVersion") != version:
             raise ValueError(f"expected {version} at {root}")
-    if not (stage / "System/Library/CoreServices/SpringBoard.app/D10AP.plist").is_file():
-        raise ValueError("D10 staging incomplete")
+    if not (stage / f"System/Library/CoreServices/SpringBoard.app/{model.CAPS[0]}.plist").is_file():
+        raise ValueError(f"{model.NAME} staging incomplete")
     original = checked(stage / MEDIA, "b594508cdce8f5d4eb0d27cc468ed303c975659587bdaa75f50cd741673adc29")
     resources = {name: checked(donor / ISP / name, digest) for name, digest in RESOURCES.items()}
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:

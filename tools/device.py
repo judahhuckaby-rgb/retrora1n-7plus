@@ -14,9 +14,9 @@ import tempfile
 import time
 
 try:
-    from . import firmware
+    from . import firmware, model
 except ImportError:
-    import firmware
+    import firmware, model
 
 TURDUS = firmware.Download(
     "https://sep.lol/files/releases/v1.3r3/"
@@ -45,7 +45,7 @@ DFU_VID = 0x05AC
 DFU_PID = 0x1227
 PONGO_PID = 0x4141
 CHIP_ID = 0x8010
-BOARDS = {0x08: "iPhone9,1", 0x0C: "iPhone9,3"}
+BOARDS = dict(model.BDIDS)   # upstream: {0x08: "iPhone9,1", 0x0C: "iPhone9,3"}
 USB_WATCH_SECONDS = 180
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -202,10 +202,10 @@ def dfu_info(devices=None):
     if not by_ecid:
         raise ValueError("could not read DFU board ID")
     if len(by_ecid) > 1:
-        raise ValueError("multiple DFU devices connected; connect only the iPhone 7")
+        raise ValueError(f"multiple DFU devices connected; connect only the {model.NAME}")
     dev = next(iter(by_ecid.values()))
     if dev["cpid"] != CHIP_ID or dev["bdid"] not in BOARDS:
-        raise ValueError("unsupported device (need iPhone 7 iPhone9,1 or iPhone9,3)")
+        raise ValueError(f"unsupported device (need {model.NAME} {' or '.join(model.PRODUCTS)})")
     return {"pwned": dev["pwned"], "ecid": dev["ecid"], "product": BOARDS[dev["bdid"]]}
 
 def wait_for_dfu(log=None, poll=1.0, timeout=None):
@@ -229,7 +229,7 @@ def wait_for_dfu(log=None, poll=1.0, timeout=None):
     raise ValueError("timed out waiting for DFU")
 
 def dfu_instructions():
-    return ("Enter DFU mode on iPhone 7:\n"
+    return (f"Enter DFU mode on {model.NAME}:\n"
             "  1. Hold Power + Volume Down for 8s\n"
             "  2. Release Power, keep holding Volume Down ~5s (black screen)")
 

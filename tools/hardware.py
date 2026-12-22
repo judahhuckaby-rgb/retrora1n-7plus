@@ -11,6 +11,7 @@ import tempfile
 from zipfile import ZipFile
 
 import d10_fixes
+import model
 
 CACHE = "System/Library/Caches/com.apple.dyld/dyld_shared_cache_"
 GPU = "System/Library/Extensions/AGXMetalA10.bundle"
@@ -68,10 +69,10 @@ def replace_board(path, offsets):
     with path.open("r+b") as stream:
         for offset in offsets:
             stream.seek(offset)
-            if stream.read(4) not in (b"N69\0", b"N43\0", b"D10\0"):
+            if stream.read(4) not in (b"N69\0", b"N43\0", b"D10\0", model.BOARD + b"\0"):
                 raise ValueError(f"Unsupported board data in {path}")
             stream.seek(offset)
-            stream.write(b"D10\0")
+            stream.write(model.BOARD + b"\0")
 
 def profiles(stage, donor):
     board = stage / "System/Library/CoreServices/SpringBoard.app"
@@ -89,19 +90,20 @@ def profiles(stage, donor):
         if "com.apple.MobileSMS" in icons["iconLists"][0]:
             icons["iconLists"][0].remove("com.apple.MobileSMS")
     sb_bytes = plistlib.dumps(config, fmt=plistlib.FMT_BINARY)
-    for name in ("D10AP", "D101AP", "D10DEV", "D101DEV", "iPhone9,1", "iPhone9,3", "iPhone"):
+    for name in model.CAPS:
         (board / (name + ".plist")).write_bytes(sb_bytes)
 
-    mt = "usr/share/firmware/multitouch/D10.mtprops"
+    mt = f"usr/share/firmware/multitouch/{model.MTPROPS}.mtprops"
     props = plistlib.loads((donor / mt).read_bytes())
     for device in props.values():
         if isinstance(device, dict):
             device["DisablePowerForUILock"] = True
     (stage / mt).write_bytes(plistlib.dumps(props, fmt=plistlib.FMT_BINARY))
-    d101_mt = stage / "usr/share/firmware/multitouch/D101.mtprops"
-    if d101_mt.exists() or d101_mt.is_symlink():
-        d101_mt.unlink()
-    d101_mt.symlink_to("D10.mtprops")
+    for alias in model.MTPROPS_ALIASES:
+        alias_mt = stage / f"usr/share/firmware/multitouch/{alias}.mtprops"
+        if alias_mt.exists() or alias_mt.is_symlink():
+            alias_mt.unlink()
+        alias_mt.symlink_to(f"{model.MTPROPS}.mtprops")
     job = stage / JOBS / "com.apple.mtmergeprops.plist"
     launch = plistlib.loads(job.read_bytes())
     launch["ProgramArguments"] = ["/usr/libexec/skeuse_xpc6launch", "/usr/libexec/skeuse_mtmergeprops10"]
@@ -116,7 +118,7 @@ def profiles(stage, donor):
         file = stage / JOBS / name
         info = plistlib.loads(file.read_bytes())
         machines = info.setdefault("LimitLoadToHardware", {}).setdefault("machine", [])
-        for machine in ("iPhone9,1", "iPhone9,3"):
+        for machine in model.PRODUCTS:
             if machine not in machines:
                 machines.append(machine)
         file.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
@@ -130,14 +132,15 @@ def profiles(stage, donor):
         "StandardErrorPath": "/var/log/skeuse_biometrickitd10.log",
     }
     (stage / JOBS / "com.skeuse.biometrickitd10.plist").write_bytes(plistlib.dumps(bkd_job))
-    for name in ("D10", "D101"):
+    for name in model.MEDIATOOLBOX:
         (stage / "System/Library/Frameworks/MediaToolbox.framework" / name).symlink_to("N69")
-    tunings = stage / "Library/Audio/Tunings/D10"
+    tunings = stage / f"Library/Audio/Tunings/{model.TUNINGS}"
     tunings.mkdir()
     for kind in ("VAD", "VP"):
         (tunings / kind).symlink_to("../N69/" + kind)
-    shutil.copytree(donor / "Library/Audio/Tunings/D10/ButtonHaptics", tunings / "ButtonHaptics")
-    (stage / "Library/Audio/Tunings/D101").symlink_to("D10")
+    shutil.copytree(donor / f"Library/Audio/Tunings/{model.TUNINGS}/ButtonHaptics", tunings / "ButtonHaptics")
+    for alias in model.TUNINGS_ALIASES:
+        (stage / f"Library/Audio/Tunings/{alias}").symlink_to(model.TUNINGS)
     replace_board(stage / (CACHE + "armv7s"), (0x0165CC5E, 0x017770E1))
 
 def relink_helper(source, target, shim, relink_script):
@@ -182,7 +185,7 @@ def runtime(stage, donor, ipsw):
         if aop[25:29] != b"\xd3\0\0\0":
             raise ValueError("Unexpected AOP header")
         (firmware / "aopfw.bundle").write_bytes(aop[25:])
-        for homer in ("homer_D10.im4p", "homer_D101.im4p"):
+        for homer in model.HOMER:
             (firmware / homer).write_bytes(archive.read(f"Firmware/{homer}"))
     relink = Path(__file__).with_name("ondevice") / "macho64_relink.py"
     for program, name, shim in HELPERS:
@@ -211,7 +214,7 @@ def patch_locationd(stage):
 def configure(inputs, stock, donor, release, ipsw):
     import staging
 
-    stage = inputs / "stage_d10"
+    stage = inputs / "stage_d10"   # name kept from upstream
     print("Staging iOS 6 rootfs...", flush=True)
     owners = staging.assemble(stock, donor, release, stage)
     print("Building A10 GPU and board profiles...", flush=True)
