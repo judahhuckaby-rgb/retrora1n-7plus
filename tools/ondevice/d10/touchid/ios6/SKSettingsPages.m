@@ -20,7 +20,7 @@
 // a preference bundle, so the row in plus_settings.plist carries the id SKEXPERIMENTAL and the pages are made here.
 #import "SKPreferences.h"
 #import "SKEnrollController.h"
-#import "../common/SKTouchIDClient.h"
+#import "SKTouchIDClient.h"
 #import <objc/runtime.h>
 #include <dlfcn.h>
 

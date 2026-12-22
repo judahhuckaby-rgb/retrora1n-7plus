@@ -21,7 +21,7 @@ HELPERS = (
     ("usr/sbin/cfprefsd", "cfprefsd", None),
     ("usr/libexec/nfcd", "nfcd", None),
     ("usr/libexec/securityd", "securityd", None),
-    ("usr/libexec/biometrickitd", "biometrickitd", None),
+    ("usr/libexec/biometrickitd", "biometrickitd", "/usr/lib/libSkeuSELog10.dylib"),
     ("usr/libexec/MobileGestaltHelper", "mghelper", "/usr/lib/libSkeuSEContainer10.dylib"),
     ("usr/sbin/fairplayd.H2", "fairplayd", "/usr/lib/libSkeuSEFairPlay10.dylib"),
 )
@@ -122,16 +122,6 @@ def profiles(stage, donor):
             if machine not in machines:
                 machines.append(machine)
         file.write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
-    bkd_job = {
-        "Label": "com.skeuse.biometrickitd10",
-        "ProgramArguments": ["/usr/libexec/skeuse_biometrickitd10"],
-        "RunAtLoad": True,
-        "KeepAlive": True,
-        "UserName": "root",
-        "StandardOutPath": "/var/log/skeuse_biometrickitd10.log",
-        "StandardErrorPath": "/var/log/skeuse_biometrickitd10.log",
-    }
-    (stage / JOBS / "com.skeuse.biometrickitd10.plist").write_bytes(plistlib.dumps(bkd_job))
     for name in model.MEDIATOOLBOX:
         (stage / "System/Library/Frameworks/MediaToolbox.framework" / name).symlink_to("N69")
     tunings = stage / f"Library/Audio/Tunings/{model.TUNINGS}"

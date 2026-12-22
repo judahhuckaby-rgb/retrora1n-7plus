@@ -23,7 +23,9 @@ try:
 except ImportError:
     import device, dmgio, model
 
-KIT_URL = "https://github.com/LukeZGD/Legacy-iOS-Kit/archive/refs/heads/main.tar.gz"
+KIT_COMMIT = "63179c3b4fe9d070bb0026f76feff8e763d1f37d"   # KIT_PATCHES fit this one
+KIT_URL = f"https://github.com/LukeZGD/Legacy-iOS-Kit/archive/{KIT_COMMIT}.tar.gz"
+KIT_SPACE = 290 * 10**6   # unpacked, with the ramdisk it fetches during the install
 RD_BUILD = "19H422"
 SSH_PORT = 6414
 HFS_EPOCH = 2082844800
@@ -76,7 +78,7 @@ class _ZipSlice:
         self._pos += len(data)
         return data
 
-def _kit_dir(cache):
+def kit_dir(cache):
     base = Path(cache) / "legacy-ios-kit"
     if not base.is_dir():
         return None
@@ -101,7 +103,7 @@ def _patch_kit(kit):
 
 def prepare_kit(cache, offline=False, log=None):
     cache = Path(cache).resolve()
-    kit = _kit_dir(cache)
+    kit = kit_dir(cache)
     if kit is not None:
         _patch_kit(kit)
         return kit
@@ -122,14 +124,15 @@ def prepare_kit(cache, offline=False, log=None):
         staging = Path(scratch) / "extract"
         staging.mkdir()
         with tarfile.open(tgz, "r:gz") as tar:
-            for member in tar.getmembers():
+            members = [m for m in tar.getmembers() if "/bin/linux/" not in m.name]   # 200 MB a Mac never runs
+            for member in members:
                 name = member.name
                 if name.startswith("/") or ".." in Path(name).parts or member.isdev():
                     raise ValueError(f"unsafe entry in Legacy iOS Kit: {name}")
             if hasattr(tarfile, "data_filter"):
-                tar.extractall(staging, filter="data")
+                tar.extractall(staging, members, filter="data")
             else:
-                tar.extractall(staging)
+                tar.extractall(staging, members)
         roots = [p for p in staging.iterdir() if p.is_dir() and (p / "restore.sh").is_file()]
         if len(roots) != 1:
             raise ValueError("unexpected Legacy iOS Kit layout")
@@ -325,191 +328,199 @@ def _run_ssh(sshpass, remote_cmd, timeout=120, stdin_file=None):
     )
     return res.returncode, (res.stdout + res.stderr).decode("utf-8", "replace")
 
-def rebuild_var(cache, ipsw_path, offline=False, log=None):
-    log = log or (lambda line: None)
+def rebuild_var(cache, ipsw_path, offline=False, log=print, attempts=8):
+    """Format /private/var as plain HFS+ and fill it from the IPSW, through an SSH ramdisk."""
     cache = Path(cache).resolve()
     log, log_path = device._tee_log(cache, "ramdisk", log)
     log(f"Log: {log_path}")
     kit = prepare_kit(cache, offline=offline, log=log)
-    sshpass = kit / "bin" / "macos" / "sshpass"
-    if not sshpass.is_file():
-        raise ValueError(f"missing sshpass: {sshpass}")
-
-    log("Rebuilding /private/var as plain HFS+...")
+    if not (kit / "bin" / "macos" / "sshpass").is_file():
+        raise ValueError(f"missing sshpass in {kit}")
     with tempfile.TemporaryDirectory(dir=cache) as scratch:
         var_tgz = Path(scratch) / "var.tar.gz"
         extract_var_tar_gz(ipsw_path, var_tgz, log=log)
-
-        log("Enter DFU for /private/var setup:")
         log(device.dfu_instructions())
-        device.wait_for_dfu(log)
+        for attempt in range(1, attempts + 1):
+            device.wait_for_dfu(log)
+            log(f"Setting up /private/var (try {attempt} of {attempts}). {device.GIVE_UP}")
+            try:
+                _write_var(kit, var_tgz, log)
+                return
+            except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+                log(str(error))
+            except KeyboardInterrupt:
+                log("Stopped by you.")
+            log(device.REPLUG)
+    raise ValueError(f"/private/var setup failed {attempts} times (log: {log_path})")
 
-        for stale in kit.glob("tmp*"):
-            shutil.rmtree(stale, ignore_errors=True)
+def _write_var(kit, var_tgz, log):
+    sshpass = kit / "bin" / "macos" / "sshpass"
+    for stale in kit.glob("tmp*"):
+        shutil.rmtree(stale, ignore_errors=True)
 
-        cmd = ["bash", str(kit / "restore.sh"),
-               "--no-version-check", "--no-color", "--no-finder", "--old-menu", "--sshrd"]
-        env = dict(os.environ, TERM="xterm", device_rd_build=RD_BUILD, skeuse_dfu_only="1")
-        master, slave = pty.openpty()
-        try:
-            proc = subprocess.Popen(
-                cmd, cwd=str(kit), env=env, stdin=slave, stdout=slave, stderr=slave,
-                start_new_session=True, close_fds=True,
-            )
-        except BaseException:
-            os.close(master)
-            raise
-        finally:
-            os.close(slave)
+    cmd = ["bash", str(kit / "restore.sh"),
+           "--no-version-check", "--no-color", "--no-finder", "--old-menu", "--sshrd"]
+    env = dict(os.environ, TERM="xterm", device_rd_build=RD_BUILD, skeuse_dfu_only="1")
+    master, slave = pty.openpty()
+    try:
+        proc = subprocess.Popen(
+            cmd, cwd=str(kit), env=env, stdin=slave, stdout=slave, stderr=slave,
+            start_new_session=True, close_fds=True,
+        )
+    except BaseException:
+        os.close(master)
+        raise
+    finally:
+        os.close(slave)
 
-        ready, done, tail = threading.Event(), threading.Event(), []
+    ready, done, tail = threading.Event(), threading.Event(), []
 
-        def reader():
-            buf = b""
-            while not done.is_set():
-                r, _, _ = select.select([master], [], [], 0.25)
-                if r:
-                    try:
-                        data = os.read(master, 65536)
-                    except OSError:
-                        break
-                    if not data:
-                        break
-                    buf += data
-                    parts = re.split(rb"[\r\n]+", buf)
-                    buf = parts.pop()
-                    for raw in parts:
-                        line = device.ANSI.sub("", raw.decode("utf-8", "replace")).strip()
-                        if not line:
-                            continue
-                        tail.append(line)
-                        if len(tail) > 40:
-                            del tail[:-40]
-                        log("[ramdisk] " + line)
-                        if re.search(r"Password: alpine \| Port: ?%d|SSH Ramdisk Menu" % SSH_PORT, line):
-                            ready.set()
-                        if "Press Enter" in line:
-                            try:
-                                os.write(master, b"\n")
-                            except OSError:
-                                pass
-                        elif "(Y/n)" in line or "(y/N)" in line:
-                            try:
-                                os.write(master, b"y\n")
-                            except OSError:
-                                pass
-                    if buf:
-                        prompt = device.ANSI.sub("", buf.decode("utf-8", "replace"))
-                        if "Press Enter" in prompt:
-                            log("[ramdisk] " + prompt.strip())
-                            buf = b""
-                            try:
-                                os.write(master, b"\n")
-                            except OSError:
-                                pass
-                        elif "(Y/n)" in prompt or "(y/N)" in prompt:
-                            log("[ramdisk] " + prompt.strip())
-                            buf = b""
-                            try:
-                                os.write(master, b"y\n")
-                            except OSError:
-                                pass
-                elif proc.poll() is not None:
-                    break
-
-        threading.Thread(target=reader, daemon=True).start()
-        try:
-            started = time.monotonic()
-            while not ready.is_set():
-                if proc.poll() is not None:
-                    raise ValueError("ramdisk exited early:\n" + "\n".join(tail[-8:]))
-                if time.monotonic() - started > 900:
-                    raise ValueError("ramdisk timed out")
-                time.sleep(0.5)
-
-            log("Ramdisk up, formatting /private/var...")
-            last_out = ""
-            for _ in range(40):
+    def reader():
+        buf = b""
+        while not done.is_set():
+            r, _, _ = select.select([master], [], [], 0.25)
+            if r:
                 try:
-                    rc, out = _run_ssh(sshpass, "echo SSH_OK", timeout=15)
-                    if rc == 0 and "SSH_OK" in out:
-                        break
-                    last_out = out.strip()
-                except subprocess.TimeoutExpired:
-                    last_out = "timed out"
-                time.sleep(2)
-            else:
-                raise ValueError(f"ramdisk SSH failed: {last_out}")
+                    data = os.read(master, 65536)
+                except OSError:
+                    break
+                if not data:
+                    break
+                buf += data
+                parts = re.split(rb"[\r\n]+", buf)
+                buf = parts.pop()
+                for raw in parts:
+                    line = device.ANSI.sub("", raw.decode("utf-8", "replace")).strip()
+                    if not line:
+                        continue
+                    tail.append(line)
+                    if len(tail) > 40:
+                        del tail[:-40]
+                    log("[ramdisk] " + line)
+                    if re.search(r"Password: alpine \| Port: ?%d|SSH Ramdisk Menu" % SSH_PORT, line):
+                        ready.set()
+                    if "Press Enter" in line:
+                        try:
+                            os.write(master, b"\n")
+                        except OSError:
+                            pass
+                    elif "(Y/n)" in line or "(y/N)" in line:
+                        try:
+                            os.write(master, b"y\n")
+                        except OSError:
+                            pass
+                if buf:
+                    prompt = device.ANSI.sub("", buf.decode("utf-8", "replace"))
+                    if "Press Enter" in prompt:
+                        log("[ramdisk] " + prompt.strip())
+                        buf = b""
+                        try:
+                            os.write(master, b"\n")
+                        except OSError:
+                            pass
+                    elif "(Y/n)" in prompt or "(y/N)" in prompt:
+                        log("[ramdisk] " + prompt.strip())
+                        buf = b""
+                        try:
+                            os.write(master, b"y\n")
+                        except OSError:
+                            pass
+            elif proc.poll() is not None:
+                break
 
-            rc, out = _run_ssh(
-                sshpass,
-                "umount /mnt1 /mnt2 2>/dev/null; "
-                "dd if=/dev/zero of=/dev/rdisk0s1s2 bs=1048576 count=8 2>&1; "
-                "mkdir -p /mnt1 /mnt2; "
-                "/sbin/newfs_hfs -s -J -v Data /dev/rdisk0s1s2 2>&1 && "
-                "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1; mount | grep mnt2",
-                timeout=120,
-            )
-            log(out.strip())
-            if "/mnt2" not in out or "protect" in out:
-                raise ValueError("failed to format plain HFS+ /private/var")
+    threading.Thread(target=reader, daemon=True).start()
+    try:
+        started = time.monotonic()
+        while not ready.is_set():
+            if proc.poll() is not None:
+                raise ValueError("ramdisk exited early:\n" + "\n".join(tail[-8:]))
+            if time.monotonic() - started > 900:
+                raise ValueError("ramdisk timed out")
+            time.sleep(0.5)
 
-            log("Writing /private/var...")
-            with var_tgz.open("rb") as stream:
-                rc, out = _run_ssh(
-                    sshpass,
-                    "cd /mnt2 && gunzip -c | tar --numeric-owner -xpf - 2>&1; echo TAR_RC=$?",
-                    timeout=900, stdin_file=stream,
-                )
-            if out.strip():
-                log(out.strip()[-400:])
-            if "TAR_RC=0" not in out or rc != 0:
-                raise ValueError("failed extracting /private/var")
-
-            rc, out = _run_ssh(
-                sshpass,
-                "mkdir -p /mnt2/wireless/baseband_data && "
-                "chown 25:25 /mnt2/wireless/baseband_data && "
-                "chmod 755 /mnt2/wireless/baseband_data; "
-                "nvram -d obliteration 2>/dev/null; nvram -d boot-command 2>/dev/null; "
-                "sync; umount /mnt2; echo UMOUNT=$?",
-                timeout=120,
-            )
-            log(out.strip())
-            if "UMOUNT=0" not in out:
-                raise ValueError("failed unmounting /mnt2")
-
-            log("/private/var ready, rebooting...")
+        log("Ramdisk up, formatting /private/var...")
+        last_out = ""
+        for _ in range(40):
             try:
-                _run_ssh(sshpass, "/sbin/reboot", timeout=10)
-            except (subprocess.TimeoutExpired, OSError):
+                rc, out = _run_ssh(sshpass, "echo SSH_OK", timeout=15)
+                if rc == 0 and "SSH_OK" in out:
+                    break
+                last_out = out.strip()
+            except subprocess.TimeoutExpired:
+                last_out = "timed out"
+            time.sleep(2)
+        else:
+            raise ValueError(f"ramdisk SSH failed: {last_out}")
+
+        rc, out = _run_ssh(
+            sshpass,
+            "umount /mnt1 /mnt2 2>/dev/null; "
+            "dd if=/dev/zero of=/dev/rdisk0s1s2 bs=1048576 count=8 2>&1; "
+            "mkdir -p /mnt1 /mnt2; "
+            "/sbin/newfs_hfs -s -J -v Data /dev/rdisk0s1s2 2>&1 && "
+            "/sbin/mount_hfs /dev/disk0s1s2 /mnt2 2>&1; mount | grep mnt2",
+            timeout=120,
+        )
+        log(out.strip())
+        if "/mnt2" not in out or "protect" in out:
+            raise ValueError("failed to format plain HFS+ /private/var")
+
+        log("Writing /private/var...")
+        with var_tgz.open("rb") as stream:
+            rc, out = _run_ssh(
+                sshpass,
+                "cd /mnt2 && gunzip -c | tar --numeric-owner -xpf - 2>&1; echo TAR_RC=$?",
+                timeout=900, stdin_file=stream,
+            )
+        if out.strip():
+            log(out.strip()[-400:])
+        if "TAR_RC=0" not in out or rc != 0:
+            raise ValueError("failed extracting /private/var")
+
+        rc, out = _run_ssh(
+            sshpass,
+            "mkdir -p /mnt2/wireless/baseband_data && "
+            "chown 25:25 /mnt2/wireless/baseband_data && "
+            "chmod 755 /mnt2/wireless/baseband_data; "
+            "nvram -d obliteration 2>/dev/null; nvram -d boot-command 2>/dev/null; "
+            "sync; umount /mnt2; echo UMOUNT=$?",
+            timeout=120,
+        )
+        log(out.strip())
+        if "UMOUNT=0" not in out:
+            raise ValueError("failed unmounting /mnt2")
+
+        log("/private/var ready, rebooting...")
+        try:
+            _run_ssh(sshpass, "/sbin/reboot", timeout=10)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        time.sleep(3)
+    finally:
+        try:
+            os.write(master, b"9\n")
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        done.set()
+        os.close(master)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if proc.poll() is not None:
+                break
+            try:
+                os.killpg(proc.pid, sig)
+            except (ProcessLookupError, PermissionError):
                 pass
-            time.sleep(3)
-        finally:
             try:
-                os.write(master, b"9\n")
-            except OSError:
+                proc.send_signal(sig)
+            except (ProcessLookupError, PermissionError):
                 pass
             try:
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
-            done.set()
-            os.close(master)
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                if proc.poll() is not None:
-                    break
-                try:
-                    os.killpg(proc.pid, sig)
-                except (ProcessLookupError, PermissionError):
-                    pass
-                try:
-                    proc.send_signal(sig)
-                except (ProcessLookupError, PermissionError):
-                    pass
-                try:
-                    proc.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    pass
-            for stale in kit.glob("tmp*"):
-                shutil.rmtree(stale, ignore_errors=True)
+        for stale in kit.glob("tmp*"):
+            shutil.rmtree(stale, ignore_errors=True)

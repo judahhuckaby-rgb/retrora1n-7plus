@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Build, install and boot iOS 6.1.4 on an iPhone 7 Plus. retrora1n.command is the menu for this."""
 import argparse
 from contextlib import contextmanager
 import os
@@ -10,7 +11,8 @@ import tarfile
 import tempfile
 from zipfile import BadZipFile
 
-TOOLS = Path(__file__).resolve().parent / "tools"
+ROOT = Path(__file__).resolve().parent
+TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 import device
 import firmware
@@ -22,7 +24,26 @@ import ramdisk
 import sources
 
 STOCK_HASH = "b1f0a0b7f96ec5639db532409bbd481a6afff32b23d6c2c9de818ced99debbb4"
-DEFAULT_OUTPUT = Path(model.OUTPUT)
+DOWNLOADS = (firmware.IOS6, firmware.D10, firmware.STOCK, sources.TOOLS, sources.OVERLAY, sources.SDK, device.TURDUS)
+BUILD_SPACE = 10.5e9  # the most a build has on disk at any one time: 9.6 GB measured, and some room
+IMAGE_SPACE = 1.7e9   # what is left of it: the finished IPSW
+
+def space(cache, output):
+    """Say how much disk space all this takes, before anything is downloaded or changed."""
+    kit = 0 if ramdisk.kit_dir(cache) else ramdisk.KIT_SPACE
+    missing = sum(item.size for item in DOWNLOADS if not (cache / item.name).is_file()) + kit
+    building = 0 if output.is_file() else BUILD_SPACE
+    free = shutil.disk_usage(ROOT).free
+    print(f"""
+Space needed on this Mac
+  Downloads, kept for next time   {(sum(item.size for item in DOWNLOADS) + ramdisk.KIT_SPACE) / 1e9:5.1f} GB   ({missing / 1e9:.1f} GB still to download)
+  The finished iOS 6 image        {IMAGE_SPACE / 1e9:5.1f} GB
+  While building, then freed      {(BUILD_SPACE - IMAGE_SPACE) / 1e9:5.1f} GB
+
+  Needed now: {(missing + building) / 1e9:.1f} GB     Free on this disk: {free / 1e9:.1f} GB
+""", flush=True)
+    if free < missing + building:
+        raise ValueError(f"not enough space; free up {(missing + building - free) / 1e9:.1f} GB more")
 
 @contextmanager
 def mounted(dmg, *, owners):
@@ -40,158 +61,116 @@ def mounted(dmg, *, owners):
         if not mount.is_mount():
             mount.rmdir()
 
-@contextmanager
-def fallback_donors(cache):
-    import staging
-    dmg = Path(cache) / model.FALLBACK_DONOR
-    if not dmg.is_file():
-        yield
-        return
-    with mounted(dmg, owners=False) as extra:
-        staging.FALLBACK_DONORS.append(extra)
-        try:
-            yield
-        finally:
-            staging.FALLBACK_DONORS.remove(extra)
-
-def volumes(inputs, stock, donor, output, release, ipsw, cache):
-    with mounted(stock, owners=True) as original, mounted(donor, owners=False) as hardware, fallback_donors(cache):
-        board.configure(inputs, original, hardware, release, ipsw)
+def volumes(work, stock, donor, output, release, ipsw):
+    with mounted(stock, owners=True) as original, mounted(donor, owners=False) as hardware:
+        board.configure(work, original, hardware, release, ipsw)
         subprocess.run([
             sys.executable, "-B", TOOLS / "build_flash_image.py",
-            "--stock-mount", original, "--staging", inputs / "stage_d10",
-            "--owners", inputs / "owners_d10.json", "--d10-donor", hardware,
+            "--stock-mount", original, "--staging", work / "stage_d10",
+            "--owners", work / "owners_d10.json", "--d10-donor", hardware,
             "--out", output,
         ], check=True)
 
-def build(cache, offline, output):
-    if sys.platform != "darwin" or sys.version_info < (3, 10):
-        raise ValueError("macOS with Python 3.10+ required")
+def fetch(cache, offline=False):
+    """Download everything the build and the install need."""
+    for item in DOWNLOADS:
+        item.obtain(cache, offline)
+    sources.ensure_runtime(cache, offline)
+    device.prepare_turdus(cache, offline)
+    ramdisk.prepare_kit(cache, offline, print)
+
+def build(cache, output, offline=False):
     for tool in ("xcrun", "codesign", "hdiutil"):
         if not shutil.which(tool):
             raise ValueError(f"missing tool: {tool}")
-    if output.exists() or output.is_symlink():
-        raise FileExistsError(f"already exists: {output}")
-    if output.is_relative_to(cache.resolve()):
-        raise ValueError("output path cannot be inside cache dir")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(output.parent).free < 20 * 1024**3:
-        raise ValueError("need at least 20 GiB free")
+    if output.exists():
+        print(f"{output} is already built. Delete it to build it again.")
+        return check(output)
+    space(cache, output)
+    fetch(cache, offline)
     ipsw, member = firmware.D10.obtain(cache, offline)
+    output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         work = Path(folder)
         release, metadata = sources.prepare(cache, offline, work / "dependencies")
-        stock = work / "stock.dmg"
+        os.environ["IOS_SDK"] = str(sources.ios_sdk(cache, offline, work / "sdk"))   # for ondevice/d10/build.sh
+        stock, donor = work / "stock.dmg", work / "donor.dmg"
         sources.stock_image(*firmware.IOS6.obtain(cache, offline), metadata, stock)
         with stock.open("rb") as src:
             if firmware.digest(src).hex() != STOCK_HASH:
                 raise ValueError("unexpected iOS 6 rootfs image")
-        donor = work / "donor.dmg"
         sources.unpack(ipsw, member, donor)
-        volumes(work, stock, donor, work / "volumes", release, ipsw, cache)
+        volumes(work, stock, donor, work / "volumes", release, ipsw)
+        # each step's leftovers go as soon as the next one has what it needs
+        stock.unlink()
+        donor.unlink()
+        shutil.rmtree(work / "stage_d10")
         system = work / "system.dmg"
         image.build_os_dmg(work, system, work / "volumes")
-        print("Patching A10 kernelcache (identical for D10/D11)...", flush=True)
-        patched = kernel.build(ipsw)
+        shutil.rmtree(work / "volumes")
+        print("Patching the kernel...", flush=True)
         candidate = work / "unsigned.ipsw"
-        firmware.package(ipsw, member, system, patched, candidate)
-        with candidate.open("rb") as src:
-            checksum = firmware.digest(src).hex()
+        firmware.package(ipsw, member, system, kernel.build(ipsw), candidate)
         os.link(candidate, output)
-        print(f"Built {output}\nSHA-256: {checksum}")
+    check(output)
 
-def check(path):
-    kind = firmware.check_archive(path)
-    if kind == "patched":
-        print(f"{'/'.join(model.HWMODELS)} / 14D27 — IPSW OK (patched kernel + rootfs).")
-    else:
-        print(f"{'/'.join(model.HWMODELS)} / 14D27 — stock unpatched kernel (cannot install/boot).")
-    return kind
-
-def confirm_erase(archive):
-    print()
-    print(f"WARNING: ERASES ALL DATA on the connected {model.NAME} ({' / '.join(model.PRODUCTS)}).")
-    print(f"IPSW: {archive}")
-    try:
-        answer = input("Type ERASE to continue (Enter cancels): ")
-    except EOFError:
-        answer = ""
-    if answer.strip() != "ERASE":
-        raise ValueError("cancelled")
-
-def install(cache, archive, offline=False, log=print):
-    archive = Path(archive)
-    if not archive.is_file():
-        raise FileNotFoundError(f"IPSW not found: {archive}")
+def check(archive):
     if firmware.check_archive(archive) != "patched":
-        raise ValueError("stock kernel IPSW; build the patched IPSW first")
-    confirm_erase(archive)
-    sources.ensure_runtime(cache, offline)
-    ramdisk.prepare_kit(cache, offline, log)
-    files = device.restore(cache, archive, log=log, offline=offline)
-    ramdisk.rebuild_var(cache, archive, offline=offline, log=log)
-    log("Done. Enter DFU and run boot.")
-    return files
+        raise ValueError(f"{archive} is a stock IPSW, not one built here")
+    print(f"OK: {archive}")
 
-def fix_var(cache, archive, offline=False, log=print):
-    archive = Path(archive)
+def install(cache, archive, offline=False):
     if not archive.is_file():
-        raise FileNotFoundError(f"IPSW not found: {archive}")
-    ramdisk.rebuild_var(cache, archive, offline=offline, log=log)
-    log("Done. Enter DFU and run boot.")
+        raise FileNotFoundError(f"{archive} is missing; build it first")
+    check(archive)
+    fetch(cache, offline)
+    print(f"\nThis ERASES the connected {model.NAME} ({' / '.join(model.PRODUCTS)}).")
+    if input("Type ERASE to continue (Return cancels): ").strip() != "ERASE":
+        raise ValueError("cancelled")
+    if input("Is stock iOS 10.3.3 on the phone right now? [y/N]: ").strip().lower() != "y":
+        print("Then 10.3.3 goes on first. Straight from a newer iOS, the iOS 6 restore never starts.")
+        device.restore(cache, cache / firmware.STOCK.name, offline=offline)
+    phone = device.restore(cache, archive, ("-P", "-d"), offline=offline)
+    device.find_boot_files(device.turdus_dir(cache), phone["ecid"], phone["product"])
+    ramdisk.rebuild_var(cache, archive, offline=offline)
+    print("Installed. Now boot the phone.")
 
-def boot(cache, offline=False, log=print):
+def boot(cache, offline=False):
     sources.ensure_runtime(cache, offline)
-    return device.boot(cache, log=log, offline=offline)
+    device.boot(cache, offline=offline)
+    print("iOS 6 is starting. The first start takes a few minutes.")
 
-def fetch(cache, offline=False):
-    for source in (firmware.IOS6, firmware.D10):
-        source.obtain(cache, offline)
-    with tempfile.TemporaryDirectory() as folder:
-        sources.prepare(cache, offline, Path(folder) / "dependencies")
-    sources.ensure_runtime(cache, offline)
-    device.prepare_turdus(cache, offline)
-    ramdisk.prepare_kit(cache, offline, print)
-    print("Cache ready.")
-
-def main(argv=None):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("fetch", "build", "check", "install", "fix-var", "boot"))
-    parser.add_argument("archive", nargs="?", type=Path)
-    parser.add_argument("--inputs", type=Path, default=Path("inputs"))
-    parser.add_argument("--cache", type=Path)
-    parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
-    args = parser.parse_args(argv)
-    if args.action == "boot" and args.archive:
-        parser.error("boot does not take an archive path")
-    if args.action in ("fetch", "build") and args.archive:
-        parser.error("archive path is only for check, install, or fix-var")
-    if args.action in ("install", "fix-var") and args.archive is None and args.out == DEFAULT_OUTPUT:
-        if any(p.is_file() and p.suffix.lower() == ".ipsw" and p != DEFAULT_OUTPUT
-               for p in DEFAULT_OUTPUT.parent.glob("*")):
-            parser.error("multiple IPSWs in out/; pass the archive path explicitly")
-    archive = args.archive or args.out
-    cache = (args.cache or args.inputs.resolve() / "ipsw").resolve()
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("space", "fetch", "build", "check", "install", "fix-var", "boot"))
+    parser.add_argument("archive", nargs="?", type=Path, default=ROOT / model.OUTPUT, help="the iOS 6 IPSW to build or use")
+    parser.add_argument("--cache", type=Path, default=ROOT / "inputs" / "ipsw", help="where downloads are kept")
+    parser.add_argument("--offline", action="store_true", help="only use what is already downloaded")
+    args = parser.parse_args()
+    cache, archive = args.cache.resolve(), args.archive.resolve()
     os.umask(0o077)
-    if args.action == "check":
-        check(archive)
+    if args.action == "space":
+        space(cache, archive)
     elif args.action == "fetch":
         fetch(cache, args.offline)
     elif args.action == "build":
-        build(cache, args.offline, args.out.absolute())
+        build(cache, archive, args.offline)
+    elif args.action == "check":
+        check(archive)
     elif args.action == "install":
-        install(cache, archive.absolute(), args.offline)
+        install(cache, archive, args.offline)
     elif args.action == "fix-var":
-        fix_var(cache, archive.absolute(), args.offline)
+        ramdisk.rebuild_var(cache, archive, args.offline)
     else:
         boot(cache, args.offline)
 
 if __name__ == "__main__":
+    if sys.platform != "darwin" or sys.version_info < (3, 10):
+        sys.exit("error: this needs macOS and Python 3.10 or newer")
     try:
         main()
     except (OSError, ValueError, RuntimeError, ImportError, tarfile.TarError,
             BadZipFile, subprocess.CalledProcessError) as error:
         sys.exit(f"error: {error}")
-    except KeyboardInterrupt:
-        sys.exit("\ninterrupted.")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nstopped.")

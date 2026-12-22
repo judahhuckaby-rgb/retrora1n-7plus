@@ -75,3 +75,30 @@ for binary in skeuse_force SkeuseForce.dylib SkeuseCanvas.dylib; do
     codesign -f -s - "$binary"
     codesign --verify "$binary"
 done
+
+# Touch ID, iOS 10 side
+tid=$src/touchid
+for program in skeuse_touchidd tidctl; do
+    xcrun clang -target arm64-apple-ios10.0 -O1 -Wall -Wno-incompatible-sysroot -c "$tid/daemon/$program.c" -o "$program.o"
+    xcrun ld -arch arm64 -platform_version ios 10.0 10.0 -dead_strip_dylibs -e _main -o "$program" "$program.o" "$tid"/daemon/*.tbd
+done
+"${PYTHON:-python3}" "$od/macho64_relink.py" skeuse_touchidd /usr/lib/libSkeuSELog10.dylib
+"${PYTHON:-python3}" "$od/macho64_relink.py" tidctl
+codesign -f -s - --entitlements "$tid/daemon/touchidd.ents" skeuse_touchidd
+codesign -f -s - tidctl
+
+# Touch ID, iOS 6 side. Today's linker can't read the iOS 9.3 SDK's libraries, so only its headers are used and the system
+# frameworks, all loaded in SpringBoard and Settings, are looked up at run time. -marm: the linker drops the Thumb bit from
+# function pointers.
+for source in "$tid"/ios6/*.m; do
+    xcrun clang -target armv7s-apple-ios6.0 -marm -isysroot "$IOS_SDK" -fblocks -Os -Wall -Wno-deprecated-declarations \
+        -c "$source" -o "$(basename "$source" .m).o"
+done
+tweak() {
+    local name=$1; shift
+    xcrun ld -arch armv7s -dylib -platform_version ios 6.0 6.0 -undefined dynamic_lookup \
+        -install_name "/Library/MobileSubstrate/DynamicLibraries/$name.dylib" -o "$name.dylib" "$@" "$od/tbd/libSystem.tbd"
+    codesign -f -s - "$name.dylib"
+}
+tweak SkeuseTouchIDSB SkeuseTouchIDSB.o SKTouchIDClient.o
+tweak SkeuseTouchIDPrefs SKSettingsPages.o SKEnrollController.o SKFingerprintView.o SKTouchIDClient.o

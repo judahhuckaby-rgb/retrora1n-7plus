@@ -27,7 +27,7 @@
 #include <fcntl.h>
 #include <stdarg.h>
 #include <unistd.h>
-#import "../common/SKTouchIDClient.h"
+#import "SKTouchIDClient.h"
 
 static SKTouchIDClient *client;
 static BOOL armed;          // MATCH_START was sent for the current lock screen

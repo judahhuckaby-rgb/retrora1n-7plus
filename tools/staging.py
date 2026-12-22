@@ -21,19 +21,6 @@ REPLACE = (
     "usr/libexec/skeuse_nfcd10", "usr/libexec/skeuse_securityd10",
 )
 
-# Extra iOS 10 roots (mounted) to read release files from when the device donor lacks them (see model.FALLBACK_DONOR)
-FALLBACK_DONORS = []
-
-def donor_file(donor, name):
-    source = donor / relative(name)
-    if source.is_file():
-        return source
-    for extra in FALLBACK_DONORS:
-        candidate = Path(extra) / relative(name)
-        if candidate.is_file():
-            return candidate
-    return source
-
 _TERM = "usr/share/terminfo/"
 _ESC = ".d10-upper-"
 
@@ -65,20 +52,20 @@ def materialize(entry, target, stock, donor, blobs):
         tag, name = entry["src"].split(":", 1)
         if tag != "ios10":
             raise ValueError(f"Unexpected donor {tag}")
-        source = donor_file(donor, name)
+        source = donor / relative(name)
+        if not source.is_file():
+            source = stock / entry["p"]   # iOS 6's own copy; the 7 Plus image lacks one picture and some carriers
         if not source.is_file():
             if not name.startswith("System/Library/Carrier Bundles/"):
                 raise FileNotFoundError(source)
-            source = stock / entry["p"]
-            if not source.is_file():
-                return False
+            return False
         shutil.copyfile(source, target)
     else:
         data = blobs[entry["blob"]]
         if how == "delta":
             from overlay import apply_delta
             tag, name = entry["src"].split(":", 1)
-            source = stock / relative(name) if tag == "ios6" else donor_file(donor, name)
+            source = (stock if tag == "ios6" else donor) / relative(name)
             data = apply_delta(source.read_bytes(), data)
         elif how != "whole":
             raise ValueError(f"Unknown file encoding {how}")

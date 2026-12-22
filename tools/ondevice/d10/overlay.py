@@ -84,8 +84,8 @@ def add(archive, name, data, mode=0o644, owner=0):
     archive.addfile(item, io.BytesIO(data))
 
 def hardware_files(archive, tmp, donor, stage):
-    from . import bluetooth
-    for name, content, mode in bluetooth.files(stage, donor, tmp / "radio"):
+    from . import bluetooth, touchid
+    for name, content, mode in (*bluetooth.files(stage, donor, tmp / "radio"), *touchid.files(donor, tmp)):
         add(archive, name, content, mode)
 
     root = donor / f"Library/Audio/Tunings/{model.TUNINGS}/ButtonHaptics"

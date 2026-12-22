@@ -18,7 +18,7 @@
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>SKEUSE_SHIM_LOG</key>
-		<string>/var/tmp/biometrickitd10.log</string>
+		<string>/dev/null</string>
 		<key>CFFIXED_USER_HOME</key>
 		<string>/private/var/skeuse/biometrickitd10</string>
 	</dict>

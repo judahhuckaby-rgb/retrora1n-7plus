@@ -9,7 +9,9 @@ import tarfile
 
 FSTAB = b"/dev/disk0s1s1 / hfs rw 0 1\n/dev/disk0s1s2 /private/var hfs rw,nosuid,nodev 0 2\n"
 SKIP_NAMES = {".DS_Store", ".fseventsd", ".Trashes", ".Spotlight-V100", ".TemporaryItems"}
-PARK = ["System/Library/LaunchDaemons/com.apple.ubd.plist"]
+# Daemons left out. The last two are iOS 6's updater: an update would wipe this install.
+PARK = ["System/Library/LaunchDaemons/" + name for name in (
+    "com.apple.ubd.plist", "com.apple.softwareupdateservicesd.plist", "com.apple.mobile.softwareupdated.plist")]
 
 class Owners:
     def __init__(self, stock, override):

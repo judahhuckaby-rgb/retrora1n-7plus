@@ -4,5 +4,5 @@ targets: [ arm64-ios ]
 install-name: /usr/lib/libSystem.B.dylib
 exports:
   - targets: [ arm64-ios ]
-    symbols: [ _printf, _snprintf, _fflush, ___stdoutp, _dlopen, _strlen, _strncmp, _strcmp, _memcpy, _memset, _strchr, _socket, _bind, _listen, _accept, _read, _write, _close, _unlink, _chmod, _getsockopt, _proc_pidpath, _realpath, _fcntl, ___stack_chk_fail, ___stack_chk_guard, _puts, _bzero, dyld_stub_binder ]
+    symbols: [ ___stack_chk_fail, ___stack_chk_guard, ___stdoutp, _accept, _atoi, _bind, _bzero, _chmod, _close, _connect, _dlopen, _fcntl, _fflush, _getsockopt, _listen, _memcpy, _memset, _poll, _printf, _proc_pidpath, _puts, _read, _realpath, _snprintf, _socket, _strchr, _strcmp, _strlen, _strncmp, _time, _unlink, _write, dyld_stub_binder ]
 ...

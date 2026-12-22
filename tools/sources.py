@@ -15,6 +15,9 @@ TOOLS = Download(RELEASE + "skeuse-tools.tar.gz", 1383786,
                  "75fbe16205918d91a2958b300f2d48cb2fe310ed379e609a6e5b92fcabeeb660")
 OVERLAY = Download(RELEASE + "skeuse-overlay.tar", 24464341,
                    "f80fbdb905a52b98986ec0f03c41674790522dd221f6398fdfd8546ddedaa26e")
+# UIKit's headers, for the tweaks that show something on screen
+SDK = Download("https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS9.3.sdk.tar.xz", 5625964,
+               "39df195271aadab894e740ae957005b9af8090593399dffc9aa6204008de3cc1")
 MODULES = ("vfdecrypt", "overlay", "extract_gles10", "link_se_gpu_compat",
            "compact_gpu_dylib", "rebuild_gpu_dyld_info")
 METADATA = "docs/keys_6.1.4_iPhone5,1.txt"
@@ -88,6 +91,13 @@ def prepare(cache, offline, destination):
     if str(destination) not in sys.path:
         sys.path.insert(0, str(destination))
     return overlay, metadata
+
+def ios_sdk(cache, offline, destination):
+    archive, _ = SDK.obtain(cache, offline)
+    destination = Path(destination)
+    destination.mkdir()
+    subprocess.run(["/usr/bin/tar", "-xf", archive, "-C", destination], check=True)
+    return destination / "iPhoneOS9.3.sdk"
 
 def unpack(archive, member, output):
     with ZipFile(archive) as z, z.open(member) as src, output.open("xb") as dst:

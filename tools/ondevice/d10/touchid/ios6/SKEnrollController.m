@@ -18,7 +18,7 @@
 
 #import "SKEnrollController.h"
 #import "SKFingerprintView.h"
-#import "../common/SKTouchIDClient.h"
+#import "SKTouchIDClient.h"
 #include <dlfcn.h>
 
 @interface SKEnrollController () {

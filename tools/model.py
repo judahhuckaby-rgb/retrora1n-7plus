@@ -12,7 +12,6 @@ NAME = "iPhone 7 Plus"
 BOARDS = ("d11ap", "d111ap")                   # BuildManifest DeviceClass
 PRODUCTS = ("iPhone9,2", "iPhone9,4")          # ProductType
 BDIDS = {0x0A: "iPhone9,2", 0x0E: "iPhone9,4"} # DFU board IDs (CPID 0x8010)
-HWMODELS = ("D11AP", "D111AP")                 # hw.model
 CAPS = ("D11AP", "D111AP", "D11DEV", "D111DEV", "iPhone9,2", "iPhone9,4", "iPhone")  # SpringBoard capabilities plists
 
 # 4-byte board slots in iOS 6 code (dyld cache model tables, locationd, VirtualAudio). "D111" + NUL doesn't fit,
@@ -37,10 +36,8 @@ IPSW_SIZE = 2655055144
 IPSW_SHA256 = "4a13324146765e65d3fc294abd7a9964bb140178fa876e16d27b98054f0e822d"
 OUTPUT = "out/D11-unsigned.ipsw"
 
-# Fallback donor for Skeuse release files the 7 Plus OS image lacks (2 x 568h@2x PNGs in iPhotoMigrationSupport, plus
-# carrier bundles): the iPhone SE 10.2.1 OS image, the source Skeuse's release manifest was built from. Optional; used
-# when present in the IPSW cache (inputs/ipsw).
-FALLBACK_DONOR = "058-67114-028.dmg"
-
-# Panel sizes IOMobileFramebuffer may report on this phone (the 1080x1920 panel, or the 1242x2208 canvas)
-PANELS = ((1080, 1920), (1242, 2208))
+# Stock iOS 10.3.3, restored first: coming from a newer iOS, 10.2.1 alone never reaches restore mode on this phone.
+STOCK_URL = ("https://secure-appldnld.apple.com/ios10.3.3/091-23119-20170719-CA92905C-6977-11E7-AB61-299100BA0AE3/"
+             "iPhone_7Plus_10.3.3_14G60_Restore.ipsw")
+STOCK_SIZE = 2831638205
+STOCK_SHA256 = "edce7b2cabd3c62c5953fcd7a9cc350ccf0ddc8cb2327a177b5278f9e4a1d88b"

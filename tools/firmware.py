@@ -125,6 +125,7 @@ IOS6 = Firmware(
 # this fork: the iPhone 7 Plus IPSW (upstream: iPhone_7_10.2.1_14D27_Restore.ipsw for d10ap/d101ap)
 D10 = Firmware(model.IPSW_URL, model.IPSW_SIZE, model.IPSW_SHA256, "14D27", model.BOARDS)
 D10_PRODUCTS = model.PRODUCTS
+STOCK = Firmware(model.STOCK_URL, model.STOCK_SIZE, model.STOCK_SHA256, "14G60", model.BOARDS)
 
 def package(stock, member, image, kernel, output):
     kernel = bytes(kernel)
