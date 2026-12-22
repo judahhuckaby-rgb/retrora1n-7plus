@@ -203,7 +203,7 @@ class Window(tk.Tk):
     def progress(self, percent):
         if percent is None:
             self.bar.configure(mode="indeterminate")
-            self.bar.start(100)   # faster steps keep half a processor core busy
+            self.bar.start(100)   # not faster: that changes the Mac's USB timing, and checkm8 needs it exact
         else:
             self.bar.stop()
             self.bar.configure(mode="determinate", value=percent)
