@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 import build
 
+README, README_SEEN = build.ROOT / "README.md", build.ROOT / "inputs" / "readme-seen"
 GB = 1e9
 WIDTH, HEIGHT = 600, 570
 ACCENT, TEXT, RED = "systemControlAccentColor", "systemTextColor", "#e5484d"
@@ -55,6 +56,35 @@ FINISHED = {
     "install": ("iOS 6 is on the iPhone", "Next, start the iPhone with step 3."),
     "boot": ("Your iPhone is starting", "The first time takes a few minutes. You can unplug it once you see iOS 6."),
 }
+
+class Readme(tk.Toplevel):
+    """README.md in a window. It knows just the Markdown that file uses."""
+    STYLES = {"#": dict(font=("", 24, "bold"), spacing3=6), "##": dict(font=("", 17, "bold"), spacing1=12, spacing3=4),
+              "###": dict(font=("", 13, "bold"), spacing1=8), ">": dict(foreground=RED), "-": dict(lmargin1=10, lmargin2=24)}
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.title("Read me first")
+        ttk.Button(self, text="Got it", command=self.destroy).pack(side="bottom", pady=14)
+        text = tk.Text(self, width=76, height=36, wrap="word", font=("", 13), padx=28, pady=20, spacing2=3, highlightthickness=0)
+        scroll = ttk.Scrollbar(self, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        text.pack(fill="both", expand=True)
+        text.tag_configure("bold", font=("", 13, "bold"))
+        for mark, style in self.STYLES.items():
+            text.tag_configure(mark, **style)
+        for line in README.read_text(encoding="utf-8").splitlines():
+            mark = line.split(" ")[0]
+            if mark in self.STYLES:
+                line = line[len(mark) + 1:]
+                if mark == "-":
+                    line = "•  " + line
+            line = re.sub(r"\[(.+?)\]\(.+?\)", r"\1", line)   # a link becomes its words
+            for number, part in enumerate(line.split("**")):
+                text.insert("end", part, (mark, "bold") if number % 2 else mark)
+            text.insert("end", "\n")
+        text.configure(state="disabled")
 
 class DfuGuide(ttk.Frame):
     """A drawing of the iPhone that shows which buttons to hold, and for how long."""
@@ -120,10 +150,20 @@ class Window(tk.Tk):
         self.make_home()
         self.make_working()
         self.show_home()
+        if not README_SEEN.exists():
+            self.after(300, self.show_readme)
+
+    def show_readme(self):
+        Readme(self).focus()
+        README_SEEN.parent.mkdir(exist_ok=True)
+        README_SEEN.touch()
 
     # ---- the three steps
     def make_home(self):
-        ttk.Label(self.home, text="iOS 6 for the iPhone 7 Plus", font=("", 26, "bold")).pack(anchor="w")
+        top = ttk.Frame(self.home)
+        top.pack(fill="x")
+        ttk.Label(top, text="iOS 6 for the iPhone 7 Plus", font=("", 26, "bold")).pack(side="left")
+        ttk.Button(top, text="Read me", command=self.show_readme).pack(side="right")
         self.space = ttk.Label(self.home, font=("", 15, "bold"), justify="left")
         self.space.pack(anchor="w", pady=(14, 2))
         self.space_after = ttk.Label(self.home)
