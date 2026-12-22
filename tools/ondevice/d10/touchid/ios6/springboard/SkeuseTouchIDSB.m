@@ -17,8 +17,9 @@
  */
 
 // SpringBoard: while the lock screen is lit, skeuse_touchidd looks for a finger; a match unlocks the phone.
-// Without a passcode that is all. With one, the match is made "for unlock": the SEP itself then unlocks the keybag, and
-// the lock screen only goes away once the keybag says so, so a passcode is never bypassed.
+// Without a passcode that is all. With one, the match is made "for unlock", as on iOS 10, and SpringBoard is told what it
+// is told after a correct passcode. Seen on the 7 Plus: the keybag reads unlocked (0) even while the lock screen is up, so
+// here a passcode guards the lock screen, not the data; what keeps the phone shut is that only MATCH_OK gets here.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -63,10 +64,20 @@ static void unlock(int tries) {
         return;
     }
     note("unlocking (passcode %d, keybag %d)", pc, kb);
+    if (pc) {   // the same three steps as -attemptDeviceUnlockWithPassword:appRequested: after a correct passcode
+        id dl = shared("SBDeviceLockController", @selector(sharedController));
+        SEL set = @selector(_setDeviceLockState:), clear = @selector(_clearBlockedState), update = @selector(_updateDeviceLockedState);
+        if ([dl respondsToSelector:set] && [dl respondsToSelector:clear] && [dl respondsToSelector:update]) {
+            ((void (*)(id, SEL, int))objc_msgSend)(dl, set, 0);
+            ((void (*)(id, SEL))objc_msgSend)(dl, clear);
+            ((void (*)(id, SEL))objc_msgSend)(dl, update);
+        }
+        note("device lock after a match: %d", yes(dl, @selector(isDeviceLocked)));
+    }
     ((void (*)(id, SEL, BOOL, BOOL))objc_msgSend)(ac, @selector(unlockWithSound:bypassPinLock:), YES, YES);
 }
 static void handleLine(NSString *line) {
-    if ([line hasPrefix:@"MATCH_"] || [line hasPrefix:@"ERR"]) note("%s", [line UTF8String]);
+    if (([line hasPrefix:@"MATCH_"] && ![line hasPrefix:@"MATCH_DETAILS"]) || [line hasPrefix:@"ERR"]) note("%s", [line UTF8String]);
     if ([line hasPrefix:@"MATCH_OK"]) unlock(10);
     else if ([line hasPrefix:@"MATCH_ARMED"] && atoi([line UTF8String] + 11)) { armed = NO; waitTicks = 10; }   // refused: no fingerprints yet, for one
 }
