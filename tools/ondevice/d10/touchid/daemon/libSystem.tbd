@@ -1,0 +1,8 @@
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios ]
+install-name: /usr/lib/libSystem.B.dylib
+exports:
+  - targets: [ arm64-ios ]
+    symbols: [ _printf, _snprintf, _fflush, ___stdoutp, _dlopen, _strlen, _strncmp, _strcmp, _memcpy, _memset, _strchr, _socket, _bind, _listen, _accept, _read, _write, _close, _unlink, _chmod, _getsockopt, _proc_pidpath, _realpath, _fcntl, ___stack_chk_fail, ___stack_chk_guard, _puts, _bzero, dyld_stub_binder ]
+...

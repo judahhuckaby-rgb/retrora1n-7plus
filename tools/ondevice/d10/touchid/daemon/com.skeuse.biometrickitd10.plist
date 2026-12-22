@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.skeuse.biometrickitd10</string>
+	<key>MachServices</key>
+	<dict>
+		<key>com.apple.biometrickitd</key>
+		<true/>
+	</dict>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/libexec/skeuse_xpc6launch</string>
+		<string>/usr/libexec/skeuse_biometrickitd10</string>
+		<string>--launchd</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>SKEUSE_SHIM_LOG</key>
+		<string>/var/tmp/biometrickitd10.log</string>
+		<key>CFFIXED_USER_HOME</key>
+		<string>/private/var/skeuse/biometrickitd10</string>
+	</dict>
+	<key>EnableTransactions</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/var/tmp/biometrickitd10.out</string>
+</dict>
+</plist>

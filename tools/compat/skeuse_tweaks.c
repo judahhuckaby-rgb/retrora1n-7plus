@@ -104,7 +104,7 @@ static int filter_ok(CFTypeRef plist) {
 
 static char g_marker[200];
 static void rm_marker(void) { unlink(g_marker); }
-static void *clear_marker(void *a) { (void)a; sleep(20); unlink(g_marker); return NULL; }
+static void *clear_marker(void *a) { (void)a; sleep(6); unlink(g_marker); return NULL; }
 
 static int skipped(const char *name) {
     if (!strcmp(name, "MobileSafety")) return 1;
@@ -156,7 +156,16 @@ static void skeuse_tweaks_init(void) {
     if (fd >= 0) { char c = 0; if (read(fd, &c, 1) == 1) strikes = c - '0'; close(fd); }
     struct stat sb;
     if (strikes && (stat(g_marker, &sb) || time(NULL) - sb.st_mtime > 25)) strikes = 0;
-    if (strikes >= 3) { tlog("SAFE MODE: died %s times right after loading tweaks; loading none", "twice", ""); unlink(g_marker); return; }
+    /* Three deaths within seconds of starting: leave the tweaks out. SkeuseCanvas stays, because it belongs to the screen
+       size backboardd is already showing; without it everything is laid out for the wrong size. Six: leave that out too. */
+    if (strikes >= 6) { tlog("SAFE MODE: still dying; loading nothing", "", ""); unlink(g_marker); return; }
+    if (strikes >= 3) {
+        int canvas = -1;
+        for (int i = 0; i < nw; i++) if (!strcmp(want[i], "SkeuseCanvas")) canvas = i;
+        tlog("SAFE MODE: died 3 times right after loading tweaks; loading %s", canvas >= 0 ? "SkeuseCanvas only" : "nothing", "");
+        if (canvas < 0) { unlink(g_marker); return; }
+        want[0] = want[canvas]; nw = 1;
+    }
     fd = open(g_marker, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd >= 0) { char c = '0' + strikes + 1; write(fd, &c, 1); close(fd); }
     atexit(rm_marker);
