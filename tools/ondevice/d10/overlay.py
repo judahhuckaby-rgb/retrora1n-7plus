@@ -102,10 +102,15 @@ def hardware_files(archive, tmp, donor, stage):
     add(archive, "usr/libexec/skeuse-watch-ui", (HERE / "watch-ui").read_bytes(), 0o755)
     add(archive, "usr/libexec/skeuse-recover-ui", (HERE / "recover-ui").read_bytes(), 0o755)
     add(archive, "usr/libexec/skeuse-sleepwatch", (tmp / "sleepwatch").read_bytes(), 0o755)
-    for plist in ("com.skeuse.sleepwatch.plist", "com.skeuse.uihealth.plist", "com.skeuse.homebtn.plist"):
+    for plist in ("com.skeuse.sleepwatch.plist", "com.skeuse.uihealth.plist", "com.skeuse.homebtn.plist",
+                  "com.skeuse.force.plist"):
         add(archive, f"System/Library/LaunchDaemons/{plist}", (HERE / plist).read_bytes())
     add(archive, "usr/libexec/skeuse_homebtn", (tmp / "skeuse_homebtn").read_bytes(), 0o755)
     add(archive, "Library/PreferenceLoader/Preferences/iPhone7Plus.plist", (HERE / "plus_settings.plist").read_bytes())
+    add(archive, "usr/libexec/skeuse_force", (tmp / "skeuse_force").read_bytes(), 0o755)
+    tweaks = "Library/MobileSubstrate/DynamicLibraries"
+    add(archive, f"{tweaks}/SkeuseForce.dylib", (tmp / "SkeuseForce.dylib").read_bytes(), 0o755)
+    add(archive, f"{tweaks}/SkeuseForce.plist", (HERE / "SkeuseForce.plist").read_bytes())
     lib = "libSkeuSECompat.dylib"
     subprocess.run(["bash", str(HERE.parents[1] / "compat" / "build_compat.sh"), str((tmp / lib).resolve())], check=True)
     add(archive, f"usr/lib/{lib}", (tmp / lib).read_bytes(), 0o755)

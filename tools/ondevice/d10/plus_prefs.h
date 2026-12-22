@@ -10,7 +10,10 @@
 
 #define PLUS_PREFS_PATH "/private/var/mobile/Library/Preferences/com.skeuse.plus.plist"
 #define PLUS_PREFS_CHANGED "com.skeuse.plus/changed"   /* Darwin notification Settings posts after a change */
+#define PLUS_FORCE     "com.skeuse.plus/force"      /* skeuse_force: a finger is pressing hard */
+#define PLUS_FORCE_HIT "com.skeuse.plus/forcehit"   /* an app used it */
 
+static const void *plus_prefs_load(const char *path) __attribute__((unused));
 static const void *plus_prefs_load(const char *path) {
     static uint8_t buf[32768];
     int fd = open(path, O_RDONLY);
@@ -40,6 +43,7 @@ static const void *plus_prefs_load(const char *path) {
 }
 
 /* Number (sliders save floats), rounded and clamped to lo..hi; def when absent or not a number. */
+static int plus_prefs_int(const void *prefs, const char *key, int def, int lo, int hi) __attribute__((unused));
 static int plus_prefs_int(const void *prefs, const char *key, int def, int lo, int hi) {
     if (!prefs) return def;
     const void *(*mkstr)(const void *, const char *, uint32_t) = dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
@@ -59,5 +63,22 @@ static int plus_prefs_int(const void *prefs, const char *key, int def, int lo, i
     if (!(f >= (float)lo)) return lo;
     if (f > (float)hi) return hi;
     return (int)(f + 0.5f);
+}
+
+static int plus_prefs_bool(const void *prefs, const char *key, int def) __attribute__((unused));
+static int plus_prefs_bool(const void *prefs, const char *key, int def) {
+    const void *(*mkstr)(const void *, const char *, uint32_t) = dlsym(RTLD_DEFAULT, "CFStringCreateWithCString");
+    const void *(*get)(const void *, const void *) = dlsym(RTLD_DEFAULT, "CFDictionaryGetValue");
+    unsigned long (*type)(const void *) = dlsym(RTLD_DEFAULT, "CFGetTypeID");
+    unsigned long (*boolean)(void) = dlsym(RTLD_DEFAULT, "CFBooleanGetTypeID");
+    unsigned char (*value)(const void *) = dlsym(RTLD_DEFAULT, "CFBooleanGetValue");
+    void (*release)(const void *) = dlsym(RTLD_DEFAULT, "CFRelease");
+    if (!prefs || !mkstr || !get || !type || !boolean || !value || !release) return def;
+    const void *k = mkstr(NULL, key, 0x08000100u);
+    if (!k) return def;
+    const void *v = get(prefs, k);
+    release(k);
+    if (v && type(v) == boolean()) return value(v) != 0;
+    return plus_prefs_int(prefs, key, def, 0, 1);
 }
 #endif

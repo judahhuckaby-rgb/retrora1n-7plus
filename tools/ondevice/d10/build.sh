@@ -61,3 +61,14 @@ done
 "${ld[@]}" -e _main -o skeuse_homebtn home.o "${libs[@]}" "$od/tbd/IOKit.tbd"
 codesign -f -s - --entitlements "$src/skeuse_homebtn.ent.plist" skeuse_homebtn
 codesign --verify skeuse_homebtn
+
+"${cc[@]}" -Os -c "$src/force.c" -o force.o
+"${ld[@]}" -e _main -o skeuse_force force.o "$od/tbd/libSystem.tbd"
+"${cc[@]}" -Os -c "$src/force_tweak.c" -o force_tweak.o
+xcrun ld -arch armv7s -dylib -not_for_dyld_shared_cache -platform_version ios 6.0 6.0 \
+    -install_name /Library/MobileSubstrate/DynamicLibraries/SkeuseForce.dylib \
+    -o SkeuseForce.dylib force_tweak.o "$od/tbd/libSystem.tbd"
+for binary in skeuse_force SkeuseForce.dylib; do
+    codesign -f -s - "$binary"
+    codesign --verify "$binary"
+done

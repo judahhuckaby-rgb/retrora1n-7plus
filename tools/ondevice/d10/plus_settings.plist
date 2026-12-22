@@ -17,6 +17,72 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>Force Touch</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.skeuse.plus</string>
+			<key>PostNotification</key>
+			<string>com.skeuse.plus/changed</string>
+			<key>key</key>
+			<string>forceTouch</string>
+			<key>default</key>
+			<true/>
+			<key>label</key>
+			<string>Force Touch</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>defaults</key>
+			<string>com.skeuse.plus</string>
+			<key>PostNotification</key>
+			<string>com.skeuse.plus/changed</string>
+			<key>key</key>
+			<string>forceTouchTap</string>
+			<key>default</key>
+			<true/>
+			<key>label</key>
+			<string>Tap When It Works</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Pressure</string>
+			<key>footerText</key>
+			<string>Pressing hard does what touching and holding does, without the wait.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>defaults</key>
+			<string>com.skeuse.plus</string>
+			<key>PostNotification</key>
+			<string>com.skeuse.plus/changed</string>
+			<key>key</key>
+			<string>forceTouchLevel</string>
+			<key>default</key>
+			<integer>2</integer>
+			<key>validValues</key>
+			<array>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>Light</string>
+				<string>Medium</string>
+				<string>Firm</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>Home Button Click</string>
 		</dict>
 		<dict>
