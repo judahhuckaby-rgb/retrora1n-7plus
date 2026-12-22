@@ -380,7 +380,8 @@ def restore(cache, archive, log=None, offline=False, attempts=4):
                 if line == "Booting":
                     state["stall_at"], state["limit"] = time.monotonic(), 35
                 elif line == "Waiting for device to enter restore mode...":
-                    state["stall_at"], state["limit"] = time.monotonic(), 45
+                    # good restores on this phone reach restore mode 13-20 s after Booting; failures never do
+                    state["stall_at"], state["limit"] = time.monotonic(), 120
                 elif state["stall_at"] is not None and line != "Waiting for device to disconnect...":
                     state["stall_at"] = None
 
@@ -389,8 +390,9 @@ def restore(cache, archive, log=None, offline=False, attempts=4):
 
             log(f"Restoring iOS 6.1.4 (attempt {attempt}/{attempts})...")
             try:
-                rc, _ = run_pty([turdus / "bin" / "turdus_merula", "-o", "-P", "-d",
-                                 "--override-pongo", pongo, str(archive.resolve())],
+                # turdus's own Pongo for the restore, as dusk-downgrade does on A10 and as the 14G60 restore that
+                # worked here did (the patched Pongo is still used for tethered boots)
+                rc, _ = run_pty([turdus / "bin" / "turdus_merula", "-o", "-P", "-d", str(archive.resolve())],
                                 turdus, timeout=7200, watch=watch, on_line=log, abort_if=stalled)
             except TimeoutError as exc:
                 log(str(exc))
