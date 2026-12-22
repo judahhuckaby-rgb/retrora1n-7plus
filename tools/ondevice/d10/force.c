@@ -1,7 +1,7 @@
 /* skeuse_force: Force Touch for iOS 6 on the iPhone 7 Plus. iOS 6's MultitouchSupport already reports pressure for the
    7 Plus panel (32-bit word 12 of a contact, as float: taps < 0.9, resting finger ~1, hard press ~5). When one finger
    presses past the threshold, posts com.skeuse.plus/force; SkeuseForce.dylib in the app under the finger then ends its
-   long-press timers early and answers with com.skeuse.plus/forcehit, which plays a short tap. */
+   long-press timers early and answers with com.skeuse.plus/forcehit (for a haptic tap, not working yet). */
 #include <stdio.h>
 #include "plus_prefs.h"
 
@@ -9,14 +9,14 @@ typedef const void *CFTypeRef;
 typedef void (*note_cb)(CFTypeRef, void *, CFTypeRef, const void *, CFTypeRef);
 static unsigned (*g_post)(const char *);
 static float g_threshold = 3.0f;
-static int g_on = 1, g_tap = 1, g_log;
+static int g_on = 1, g_tap, g_log;
 static double g_read_at = -10;
 
 static void read_prefs(void) {
     static const float level[] = { 2.0f, 3.0f, 4.2f };
     const void *p = plus_prefs_load(PLUS_PREFS_PATH);
     g_on = plus_prefs_bool(p, "forceTouch", 1);
-    g_tap = plus_prefs_bool(p, "forceTouchTap", 1);
+    g_tap = plus_prefs_bool(p, "forceTouchTap", 0);
     g_threshold = level[plus_prefs_int(p, "forceTouchLevel", 2, 1, 3) - 1];
     void (*release)(const void *) = dlsym(RTLD_DEFAULT, "CFRelease");
     if (p && release) release(p);
@@ -41,7 +41,8 @@ static int on_frame(CFTypeRef dev, const uint32_t *c, int n, double t, int frame
     return 0;
 }
 
-/* A short vibration pattern through iOS 6's own AudioServices. */
+/* A short vibration pattern through iOS 6's own AudioServices. Off (forceTouchTap, no Settings switch): it doesn't reach
+   the Taptic Engine, which is the "Actuator" CoreAudio device here (ios6-port/tools/probes/taptest.c). */
 static void on_hit(CFTypeRef center, void *obs, CFTypeRef name, const void *obj, CFTypeRef info) {
     (void)center; (void)obs; (void)name; (void)obj; (void)info;
     if (!g_tap) return;
