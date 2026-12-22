@@ -339,7 +339,7 @@ def _run(turdus, command, log, **options):
         raise ValueError(f"{name} failed.")
     return lines
 
-def restore(cache, archive, options=(), log=print, offline=False, attempts=8):
+def restore(cache, archive, options=(), log=print, offline=False, attempts=25):
     """Restore an IPSW with turdus_merula, trying again until it takes. Returns the phone's DFU information."""
     cache = Path(cache).resolve()
     archive = Path(archive).resolve()
