@@ -94,7 +94,8 @@ static void command(int fd, char *line){
     if(x){ id nm=MSG(id,id,SEL,const char*)((id)objc_getClass("NSString"),S("stringWithUTF8String:"),sp+1); MSG(void,id,SEL,id)(x,S("setName:"),nm); r=MSG(int,id,SEL,id)(mgr,S("updateIdentity:"),x); }
     snprintf(b,256,"RENAMED %d",r); reply(fd,b); }
   else if(!strcmp(line,"MATCH_START")||!strcmp(line,"MATCH_START_UNLOCK")){ unlock_match=line[11]!=0; want_match=1; start_match(); }
-  else if(!strcmp(line,"MATCH_STOP")){ want_match=0; if(matching){ MSG(void,id,SEL)(mgr,S("cancel")); matching=0; } reply(fd,"MATCH_STOPPED"); }
+  else if(!strcmp(line,"MATCH_STOP")){ want_match=0;   /* biometrickitd goes on scanning after a match, so always cancel */
+    if(!busy_enroll){ MSG(void,id,SEL)(mgr,S("cancel")); matching=0; } reply(fd,"MATCH_STOPPED"); }
   else reply(fd,"ERR unknown");
 }
 static void drop(int i){ CFSocketInvalidate(cl[i].s); CFRelease(cl[i].s); close(cl[i].fd); cl[i].fd=0;
