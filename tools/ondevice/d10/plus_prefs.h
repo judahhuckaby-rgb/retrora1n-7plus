@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #define PLUS_PREFS_PATH "/private/var/mobile/Library/Preferences/com.skeuse.plus.plist"
+#define PLUS_PREFS_CHANGED "com.skeuse.plus/changed"   /* Darwin notification Settings posts after a change */
 
 static const void *plus_prefs_load(const char *path) {
     static uint8_t buf[32768];

@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <poll.h>
 #include "plus_prefs.h"
 
 typedef const void *CFTypeRef;
@@ -298,30 +299,7 @@ static int configure_spu_button(int feel, int loaded_slots, int enable_multi) {
     return (kr1 == 0 && kr2 == 0) ? 0 : -1;
 }
 
-int main(int argc, char **argv) {
-    setvbuf(stdout, NULL, _IONBF, 0);
-    printf("skeuse_homebtn: start\n");
-    if (!resolve_syms()) {
-        printf("skeuse_homebtn: failed to resolve CF/IOKit symbols\n");
-        return 1;
-    }
-    int option = 3;
-    int boost_pct = 100;
-    int enable_multi = 0;
-    if (argc > 1) {
-        int o = atoi(argv[1]);
-        if (o >= 1 && o <= 3) option = o;
-    }
-    if (argc > 2) {
-        int b = atoi(argv[2]);
-        if (b >= 50 && b <= 100) boost_pct = b;
-    }
-    if (argc > 3) {
-        enable_multi = atoi(argv[3]) ? 1 : 0;
-    }
-    const void *prefs = plus_prefs_load(PLUS_PREFS_PATH);   /* Settings page wins over the job's arguments */
-    option = plus_prefs_int(prefs, "homeClickStyle", option, 1, 3);
-    boost_pct = plus_prefs_int(prefs, "homeClickStrength", boost_pct, 25, 100);
+static int apply_click(int option, int boost_pct, int enable_multi) {
     int feel = option - 1;
     int variant = option;
     int loaded = setup_maggie_haptics(variant, boost_pct);
@@ -330,4 +308,57 @@ int main(int argc, char **argv) {
     printf("skeuse_homebtn: done (option=%d feel=%d variant=%d boost=%d%% multi=%d slots=%d rc=%d)\n",
            option, feel, variant, boost_pct, enable_multi, loaded, rc);
     return rc == 0 ? 0 : 1;
+}
+
+/* Settings page wins over the job's arguments */
+static void read_click(int def_option, int def_boost, int *option, int *boost_pct) {
+    const void *prefs = plus_prefs_load(PLUS_PREFS_PATH);
+    *option = plus_prefs_int(prefs, "homeClickStyle", def_option, 1, 3);
+    *boost_pct = plus_prefs_int(prefs, "homeClickStrength", def_boost, 25, 100);
+    if (prefs) CFRelease(prefs);
+}
+
+/* usage: skeuse_homebtn [style 1-3] [strength 25-100] [multi 0/1] [watch]
+   watch: stay resident and re-apply when Settings changes the values. Settings posts PLUS_PREFS_CHANGED; the 3 s
+   timeout re-reads the file anyway, so a missed notification only delays the change. */
+int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);
+    printf("skeuse_homebtn: start\n");
+    if (!resolve_syms()) {
+        printf("skeuse_homebtn: failed to resolve CF/IOKit symbols\n");
+        return 1;
+    }
+    int def_option = 3, def_boost = 100, enable_multi = 0;
+    if (argc > 1) {
+        int o = atoi(argv[1]);
+        if (o >= 1 && o <= 3) def_option = o;
+    }
+    if (argc > 2) {
+        int b = atoi(argv[2]);
+        if (b >= 25 && b <= 100) def_boost = b;
+    }
+    if (argc > 3) enable_multi = atoi(argv[3]) ? 1 : 0;
+    int watch = argc > 4 && !strcmp(argv[4], "watch");
+
+    int option, boost_pct;
+    read_click(def_option, def_boost, &option, &boost_pct);
+    if (apply_click(option, boost_pct, enable_multi)) return 1;
+    if (!watch) return 0;
+
+    int nfd = -1, token = 0;
+    unsigned (*reg)(const char *, int *, int, int *) = dlsym(RTLD_DEFAULT, "notify_register_file_descriptor");
+    if (!reg || reg(PLUS_PREFS_CHANGED, &nfd, 0, &token)) nfd = -1;
+    printf("skeuse_homebtn: watching Settings (notify %s)\n", nfd >= 0 ? "on" : "unavailable, checking every 3 s only");
+    for (;;) {
+        struct pollfd pfd = { nfd, POLLIN, 0 };
+        if (poll(&pfd, nfd >= 0 ? 1 : 0, 3000) > 0) {
+            int t;
+            if (read(nfd, &t, sizeof t) <= 0) nfd = -1;
+            usleep(300000);                       /* let Settings finish writing the file */
+        }
+        int o, b;
+        read_click(def_option, def_boost, &o, &b);
+        if (o == option && b == boost_pct) continue;
+        if (apply_click(o, b, enable_multi) == 0) { option = o; boost_pct = b; }
+    }
 }

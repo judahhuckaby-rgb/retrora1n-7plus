@@ -40,6 +40,8 @@
 				<string>Medium</string>
 				<string>Heavy</string>
 			</array>
+			<key>PostNotification</key>
+			<string>com.skeuse.plus/changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -47,7 +49,7 @@
 			<key>label</key>
 			<string>Strength</string>
 			<key>footerText</key>
-			<string>Changes apply a few seconds after you let go.</string>
+			<string>Press the Home button to feel the change.</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -64,6 +66,8 @@
 			<integer>100</integer>
 			<key>showValue</key>
 			<true/>
+			<key>PostNotification</key>
+			<string>com.skeuse.plus/changed</string>
 		</dict>
 	</array>
 </dict>

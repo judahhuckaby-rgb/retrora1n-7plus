@@ -10,20 +10,14 @@
 		<string>3</string>
 		<string>100</string>
 		<string>0</string>
+		<string>watch</string>
 	</array>
 	<key>KeepAlive</key>
-	<dict>
-		<key>SuccessfulExit</key>
-		<false/>
-	</dict>
+	<true/>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>ThrottleInterval</key>
-	<integer>2</integer>
-	<key>WatchPaths</key>
-	<array>
-		<string>/private/var/mobile/Library/Preferences/com.skeuse.plus.plist</string>
-	</array>
+	<integer>5</integer>
 	<key>StandardErrorPath</key>
 	<string>/var/log/skeuse_homebtn.log</string>
 	<key>StandardOutPath</key>
