@@ -141,7 +141,7 @@ def install(cache, archive, offline=False, erase=False, on_1033=False):
         print("Then 10.3.3 goes on first. Straight from a newer iOS, the iOS 6 restore never starts.")
         device.restore(cache, cache / firmware.STOCK.name, offline=offline)
     phone = device.restore(cache, archive, ("-P", "-d"), offline=offline)
-    device.find_boot_files(device.turdus_dir(cache), phone["ecid"], phone["product"])
+    device.keep_boot_files(cache, phone)
     ramdisk.rebuild_var(cache, archive, offline=offline)
     print("Installed. Now boot the phone.")
 

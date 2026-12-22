@@ -34,6 +34,13 @@ MESSAGES = (
     ("Setting up /private/var", "Getting the iPhone's storage ready"),
     ("Booting (try", "Starting iOS 6"),
 )
+# During a try the restore tool talks too. Of its lines, only these say something new.
+RESTORE_MESSAGES = (
+    ("Waiting for device to enter restore mode", "Waiting for restore mode",
+     "This is where it gets stuck most often.\nIt normally takes about 20 seconds. After a minute, press the button."),
+    ("Connected to com.apple.mobile.restored", "Copying iOS to the iPhone",
+     "It's past the part that gets stuck. This takes a few minutes."),
+)
 FINISHED = {
     "build": ("iOS 6 is ready", "Next, put it on the iPhone."),
     "install": ("iOS 6 is on the iPhone", "Next, start the iPhone with step 3."),
@@ -132,7 +139,7 @@ class Window(tk.Tk):
         self.working.pack_forget()
         self.home.pack(fill="both", expand=True)
         built = build.OUTPUT.is_file()
-        installed = any((build.device.turdus_dir(build.CACHE) / "image4").glob("*-10.2.1-iBoot.img4"))
+        installed = any(build.device.phone_dir(build.CACHE).glob("*-iBoot.img4"))
         downloads, missing, needed, free = build.space(build.CACHE, build.OUTPUT)
         self.set_step("build", "Done ✓" if built else "Start", not built and free >= needed)
         self.set_step("install", "Install", built)
@@ -200,7 +207,7 @@ class Window(tk.Tk):
             self.bar.configure(mode="determinate", value=percent)
 
     def run(self, action, *options):
-        self.action, self.error, self.failed_try = action, "", False
+        self.action, self.error, self.failed_try, self.trying = action, "", False, ""
         self.home.pack_forget()
         self.working.pack(expand=True)
         self.log.configure(state="normal")
@@ -240,19 +247,26 @@ class Window(tk.Tk):
         self.log.see("end")
         self.log.configure(state="disabled")
         tries = re.search(r"\(try (\d+) of (\d+)\)", line)
+        if tries:
+            self.trying = f"Try {tries[1]} of {tries[2]}. "
+            self.can_skip(True)   # until this try is over
         if line.startswith("error: "):
             self.error = line[7:]
         elif line == build.device.REPLUG:
             self.failed_try = True
         elif line.startswith("Waiting for DFU"):
+            self.trying = ""
             self.can_skip(False)
             self.say("Put the iPhone in DFU mode", "That try didn't work, which is normal. Unplug the cable, plug it back in, "
                      "and do this again." if self.failed_try else "This lets the Mac talk to it directly.", dfu=True)
-        else:
-            for start, words in MESSAGES:
+        elif self.trying and not tries:
+            for start, headline, words in RESTORE_MESSAGES:
                 if line.startswith(start):
-                    self.can_skip(bool(tries))
-                    self.say(words, f"Try {tries[1]} of {tries[2]}. Leave the iPhone plugged in and don't touch it." if tries else "")
+                    self.say(headline, self.trying + words)
+        else:
+            for start, headline in MESSAGES:
+                if line.startswith(start):
+                    self.say(headline, self.trying and self.trying + "Leave the iPhone plugged in and don't touch it.")
                     break
 
     def finished(self, code):

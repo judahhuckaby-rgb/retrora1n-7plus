@@ -13,6 +13,8 @@ A fork of [retrora1n](https://github.com/epf78tv/retrora1n) for the iPhone 7, wh
 - About 17.5 GB free the first time. 8.5 GB of it stays in use: the downloads and the finished image.
 
 Everything else is downloaded for you into `inputs/ipsw`. You're told how much space it needs before it starts.
+You can delete `inputs/ipsw` and `out` to start over, but keep `inputs/phone`: those are your phone's own boot files, made during
+the install, and iOS 6 can't be started without them.
 
 ## Usage
 Download using the green "Code" button in the repo to download the code zip and extract it.
@@ -24,7 +26,8 @@ Double-click **retrora1n.command**. It opens a window that says how much space y
 
 The window shows you how to enter DFU mode, with a countdown.
 
-**Several tries are normal.** A stuck step gives up by itself and starts again. If you don't want to wait for that, press **It's stuck, try again**. Replugging the cable between tries helps.
+**Several tries are normal.** It gets stuck most often while waiting for restore mode. It gives up by itself after two minutes and
+starts again, or press **It's stuck, try again** if you don't want to wait. Replugging the cable between tries helps.
 
 Prefer Terminal? `python3 build.py build`, `install` and `boot` do the same. There, Ctrl-C ends the current try.
 

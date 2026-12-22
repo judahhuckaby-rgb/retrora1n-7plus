@@ -62,6 +62,10 @@ def _sha384(path):
 def turdus_dir(cache):
     return Path(cache) / "turdus"
 
+def phone_dir(cache):
+    """Where the phone's own boot files are kept: not with the downloads, because they can't be downloaded again."""
+    return Path(cache).parent / "phone"
+
 def _valid_turdus(folder):
     folder = Path(folder)
     for name, expected in BINARIES.items():
@@ -373,16 +377,15 @@ def restore(cache, archive, options=(), log=print, offline=False, attempts=8):
             log(REPLUG)
     raise ValueError(f"restore failed {attempts} times (log: {log_path})")
 
-def find_boot_files(turdus, ecid=None, product=None):
-    image4 = Path(turdus) / "image4"
+def find_boot_files(folder, ecid=None, product=None):
     products = (product,) if product else tuple(BOARDS.values())
     groups = {}
     for prod in products:
         suffix = f"-{prod}-10.2.1-iBoot.img4"
-        for iboot in image4.glob("*" + suffix):
+        for iboot in folder.glob("*" + suffix):
             prefix = iboot.name[:-len(suffix)]
-            sep_im4p = image4 / f"{prefix}-{prod}-10.2.1-SEP.im4p"
-            sep_img4 = image4 / f"{prefix}-{prod}-signed-SEP.img4"
+            sep_im4p = folder / f"{prefix}-{prod}-10.2.1-SEP.im4p"
+            sep_img4 = folder / f"{prefix}-{prod}-signed-SEP.img4"
             if not prefix or not all(p.is_file() and p.stat().st_size > 0 for p in (iboot, sep_im4p, sep_img4)):
                 continue
             try:
@@ -393,10 +396,16 @@ def find_boot_files(turdus, ecid=None, product=None):
                 continue
             groups[(prefix, prod)] = {"iboot": iboot.resolve(), "sep_img4": sep_img4.resolve(), "sep_im4p": sep_im4p.resolve()}
     if not groups:
-        raise ValueError("missing personalized boot files in inputs/ipsw/turdus/image4 (run Install first)")
+        raise ValueError(f"missing this phone's boot files in {folder} (run Install first)")
     if len(groups) != 1:
         raise ValueError("multiple device boot-file sets found")
     return next(iter(groups.values()))
+
+def keep_boot_files(cache, info):
+    """The restore makes this phone's boot files; put them where clearing the downloads can't lose them."""
+    phone_dir(cache).mkdir(exist_ok=True)
+    for path in find_boot_files(turdus_dir(cache) / "image4", info["ecid"], info["product"]).values():
+        shutil.copy2(path, phone_dir(cache))
 
 def _normal_iphones(devices):
     found = set()
@@ -455,7 +464,7 @@ def boot(cache, log=print, offline=False, attempts=8):
         kpf.write_bytes(build_kpf(turdus / "bin" / "turdusra1n"))
         for attempt in range(1, attempts + 1):
             info = wait_for_dfu(log)
-            files = find_boot_files(turdus, ecid=info["ecid"], product=info["product"])
+            files = find_boot_files(phone_dir(cache), info["ecid"], info["product"])
             before = _normal_iphones(_usb_devices())
             log(f"Booting (try {attempt} of {attempts}). {GIVE_UP}")
             seprom = {"since": None}
