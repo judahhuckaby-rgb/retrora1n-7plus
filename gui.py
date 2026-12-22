@@ -34,14 +34,21 @@ MESSAGES = (
     ("Setting up /private/var", "Getting the iPhone's storage ready"),
     ("Booting (try", "Starting iOS 6"),
 )
-# During a try the other tools talk too. Of their lines, only these say something new.
+# During a try the other tools talk too. Of their lines, only the ones with these words say something new.
+LEAVE_IT = "Leave the iPhone plugged in and don't touch it."
+RESTART = "The iPhone may need a restart here. If nothing changes for a minute,\npress the button and put it in DFU mode again."
 TRY_MESSAGES = (
+    ("checkm8 setup stage", "Getting into the iPhone (checkm8)", "This part often fails.\n" + RESTART),
+    ("using gaster", "Getting into the iPhone (gaster)", "This part often fails.\n" + RESTART),
+    ("Checkmate?", "That worked, sending files", LEAVE_IT),
+    ("Found device in pwned DFU mode", "That worked, sending files", LEAVE_IT),
     ("Waiting for device to enter restore mode", "Waiting for restore mode",
-     "This is where it gets stuck most often.\nIt normally takes about 20 seconds. After a minute, press the button."),
+     "It gets stuck here a lot. When it works, it takes about 20 seconds.\n" + RESTART),
     ("Connected to com.apple.mobile.restored", "Copying iOS to the iPhone",
      "It's past the part that gets stuck. This takes a few minutes."),
     ("USB: none", "Waiting for iOS 6",
-     "This is where it gets stuck most often, with \"Booting\" on the iPhone.\nWhen it works, it takes about 10 seconds. Expect to need several tries."),
+     "It gets stuck here a lot. When it works, it takes about 10 seconds.\n"
+     "If the iPhone still says \"Booting\" after that, it needs a restart:\npress the button and put it in DFU mode again."),
 )
 FINISHED = {
     "build": ("iOS 6 is ready", "Next, put it on the iPhone."),
@@ -262,13 +269,13 @@ class Window(tk.Tk):
             self.say("Put the iPhone in DFU mode", "That try didn't work, which is normal. Unplug the cable, plug it back in, "
                      "and do this again." if self.failed_try else "This lets the Mac talk to it directly.", dfu=True)
         elif self.trying and not tries:
-            for start, headline, words in TRY_MESSAGES:
-                if line.startswith(start):
+            for part, headline, words in TRY_MESSAGES:
+                if part in line:
                     self.say(headline, self.trying + words)
         else:
             for start, headline in MESSAGES:
                 if line.startswith(start):
-                    self.say(headline, self.trying and self.trying + "Leave the iPhone plugged in and don't touch it.")
+                    self.say(headline, self.trying and self.trying + LEAVE_IT)
                     break
 
     def finished(self, code):

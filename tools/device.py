@@ -42,7 +42,7 @@ PONGO_PID = 0x4141
 CHIP_ID = 0x8010
 BOARDS = model.BDIDS
 USB_WATCH_SECONDS = 45   # the start that worked showed up after 10 s; the others hang at "Booting" for good
-GIVE_UP = "Stuck? Press Ctrl-C to give up on this try and start it again."
+GIVE_UP = "Stuck? The iPhone may need a restart: press Ctrl-C, then enter DFU again."
 REPLUG = "Unplug the cable, plug it back in, then enter DFU again."
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
