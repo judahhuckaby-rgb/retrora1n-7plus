@@ -77,6 +77,7 @@ static void sw_metrics(id self, id cmd) {
  * iPhone 5 and every window is enlarged to the canvas. Every window hangs in a "transform layer" that turns points into the screen's pixels; that is where the
  * enlarging goes, as iPhone apps are zoomed on an iPad. backboardd converts touches through the same layer. */
 static const char *const k_fixed[] = { "/Calculator.app/", "/MobileNotes.app/", "/Weather.app/", "/Compass.app/", "/VoiceMemos.app/", "/MobileTimer.app/", "/Camera.app/" };
+static Size sw_mode(id self, id cmd) { (void)self; (void)cmd; Size s = { 640.0f, 1136.0f }; return s; }   /* Camera's PLIsTallScreen wants exactly this */
 static void (*o_layer)(id, id);
 static void sw_layer(id self, id cmd) {
     o_layer(self, cmd);
@@ -116,6 +117,7 @@ static int fixed_init(const char *exe) {
     for (unsigned i = 0; i < sizeof k_fixed / sizeof *k_fixed; i++) if (exe && strstr(exe, k_fixed[i])) fixed = 1;
     if (!fixed) return 0;
     o_layer = (void (*)(id, id))swap("UIWindow", "_updateTransformLayer", 0, (void *)sw_layer);
+    swap("UIScreenMode", "size", 0, (void *)sw_mode);
     return 1;
 }
 
