@@ -4,6 +4,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <syslog.h>
+#include "canvas.h"
 
 struct mach_header;
 extern uint32_t _dyld_image_count(void);
@@ -38,8 +39,10 @@ extern void _dyld_register_func_for_add_image(void (*f)(const struct mach_header
 #define CEL_GETSIZE_PTR   0x39ce8918u
 #define CEL_SWAPLAYER_PTR 0x39ce8940u
 
-#define LOGICAL_W         640.0f
-#define LOGICAL_H         1136.0f
+/* what iOS 6 is told: 640x1136 unless Settings (or a trial) picks a bigger canvas, see canvas.h */
+static float g_canvas_w = 640.0f, g_canvas_h = 1136.0f;
+#define LOGICAL_W         (g_canvas_w)
+#define LOGICAL_H         (g_canvas_h)
 /* Physical framebuffer sizes this scaler takes over: iPhone 7 (750x1334) and iPhone 7 Plus (1080x1920 panel, or the
    1242x2208 canvas if IOMobileFramebuffer reports that). All are ~16:9 like the 640x1136 iOS 6 layout. */
 static const float k_panels[][2] = { { 750.0f, 1334.0f }, { 1080.0f, 1920.0f }, { 1242.0f, 2208.0f } };
@@ -278,11 +281,12 @@ static void skeuse_disp_scale_init(void) {
             dlog("conf override %dx%d", w, h);
         }
     }
+    canvas_size(&g_canvas_w, &g_canvas_h);
     _dyld_register_func_for_add_image(on_add_image);
 
     const char *(*getprogname_)(void) = (const char *(*)(void))dlsym(RTLD_DEFAULT, "getprogname");
     const char *me = getprogname_ ? getprogname_() : "?";
     if (g_hooked_mask && (!strcmp(me, "backboardd") || !strcmp(me, "SpringBoard"))) {
-        syslog(LOG_NOTICE, "skeuse_disp_scale[%s]: active mask=0x%x (640x1136 -> panel size as reported)", me, g_hooked_mask);
+        syslog(LOG_NOTICE, "skeuse_disp_scale[%s]: active mask=0x%x (%.0fx%.0f -> panel size as reported)", me, g_hooked_mask, g_canvas_w, g_canvas_h);
     }
 }

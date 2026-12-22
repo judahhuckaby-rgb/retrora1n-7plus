@@ -321,6 +321,28 @@ static void read_click(int def_option, int def_boost, int *option, int *boost_pc
     if (prefs) CFRelease(prefs);
 }
 
+/* Settings' screen size (canvas.h) is read when backboardd and the apps start, so a change restarts backboardd, which
+   takes SpringBoard and the apps with it. Called with the size last seen; returns the one now in force. */
+static int read_canvas(void) {
+    const void *prefs = plus_prefs_load(PLUS_PREFS_PATH);
+    int c = plus_prefs_int(prefs, "canvas", 0, 0, 2);
+    if (prefs) CFRelease(prefs);
+    return c;
+}
+static int check_canvas(int old) {
+    int c = read_canvas();
+    if (c == old) return old;
+    usleep(1500000);                              /* the user may still be choosing */
+    if (read_canvas() != c) return old;           /* looked at again on the next round */
+    int (*spawn)(int *, const char *, const void *, const void *, char *const [], char *const []) = dlsym(RTLD_DEFAULT, "posix_spawn");
+    int (*wait_)(int, int *, int) = dlsym(RTLD_DEFAULT, "waitpid");
+    char *argv[] = { "launchctl", "stop", "com.apple.backboardd", NULL }, *env[] = { "PATH=/usr/bin:/bin:/usr/sbin:/sbin", NULL };
+    int pid = 0, status = 0, r = spawn ? spawn(&pid, "/bin/launchctl", NULL, NULL, argv, env) : -1;
+    if (r == 0 && wait_) wait_(pid, &status, 0);
+    printf("skeuse_homebtn: screen size %d -> %d, restarting the display (%d, %d)\n", old, c, r, status);
+    return c;
+}
+
 /* usage: skeuse_homebtn [style 1-3] [strength 25-100] [multi 0/1] [watch]
    watch: stay resident and re-apply when Settings changes the values. Settings posts PLUS_PREFS_CHANGED; the 3 s
    timeout re-reads the file anyway, so a missed notification only delays the change. */
@@ -352,6 +374,7 @@ int main(int argc, char **argv) {
     unsigned (*reg)(const char *, int *, int, int *) = dlsym(RTLD_DEFAULT, "notify_register_file_descriptor");
     if (!reg || reg(PLUS_PREFS_CHANGED, &nfd, 0, &token)) nfd = -1;
     printf("skeuse_homebtn: watching Settings (notify %s)\n", nfd >= 0 ? "on" : "unavailable, checking every 3 s only");
+    int canvas = read_canvas();
     for (;;) {
         struct pollfd pfd = { nfd, POLLIN, 0 };
         if (poll(&pfd, nfd >= 0 ? 1 : 0, 3000) > 0) {
@@ -359,6 +382,7 @@ int main(int argc, char **argv) {
             if (read(nfd, &t, sizeof t) <= 0) nfd = -1;
             usleep(300000);                       /* let Settings finish writing the file */
         }
+        canvas = check_canvas(canvas);
         int o, b, t;
         read_click(def_option, def_boost, &o, &b, &t);
         if (o == option && b == boost_pct && t == trigger) continue;

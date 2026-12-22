@@ -65,10 +65,13 @@ codesign --verify skeuse_homebtn
 "${cc[@]}" -Os -c "$src/force.c" -o force.o
 "${ld[@]}" -e _main -o skeuse_force force.o "$od/tbd/libSystem.tbd"
 "${cc[@]}" -Os -c "$src/force_tweak.c" -o force_tweak.o
-xcrun ld -arch armv7s -dylib -not_for_dyld_shared_cache -platform_version ios 6.0 6.0 \
-    -install_name /Library/MobileSubstrate/DynamicLibraries/SkeuseForce.dylib \
-    -o SkeuseForce.dylib force_tweak.o "$od/tbd/libSystem.tbd"
-for binary in skeuse_force SkeuseForce.dylib; do
+"${cc[@]}" -Os -c "$src/canvas_tweak.c" -o canvas_tweak.o
+for tweak in SkeuseForce:force_tweak SkeuseCanvas:canvas_tweak; do
+    xcrun ld -arch armv7s -dylib -not_for_dyld_shared_cache -platform_version ios 6.0 6.0 \
+        -install_name "/Library/MobileSubstrate/DynamicLibraries/${tweak%:*}.dylib" \
+        -o "${tweak%:*}.dylib" "${tweak#*:}.o" "$od/tbd/libSystem.tbd"
+done
+for binary in skeuse_force SkeuseForce.dylib SkeuseCanvas.dylib; do
     codesign -f -s - "$binary"
     codesign --verify "$binary"
 done

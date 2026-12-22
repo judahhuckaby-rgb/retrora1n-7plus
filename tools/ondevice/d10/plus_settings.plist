@@ -17,6 +17,38 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>Screen Space</string>
+			<key>footerText</key>
+			<string>More room makes everything a little smaller so more fits. The screen goes black for a few seconds while it changes.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>defaults</key>
+			<string>com.skeuse.plus</string>
+			<key>PostNotification</key>
+			<string>com.skeuse.plus/changed</string>
+			<key>key</key>
+			<string>canvas</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>Standard</string>
+				<string>More</string>
+				<string>Most</string>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>Force Touch</string>
 		</dict>
 		<dict>
@@ -116,8 +148,6 @@
 			<integer>25</integer>
 			<key>max</key>
 			<integer>100</integer>
-			<key>showValue</key>
-			<true/>
 			<key>PostNotification</key>
 			<string>com.skeuse.plus/changed</string>
 		</dict>

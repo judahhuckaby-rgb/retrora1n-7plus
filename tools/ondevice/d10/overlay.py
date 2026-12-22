@@ -109,8 +109,9 @@ def hardware_files(archive, tmp, donor, stage):
     add(archive, "Library/PreferenceLoader/Preferences/iPhone7Plus.plist", (HERE / "plus_settings.plist").read_bytes())
     add(archive, "usr/libexec/skeuse_force", (tmp / "skeuse_force").read_bytes(), 0o755)
     tweaks = "Library/MobileSubstrate/DynamicLibraries"
-    add(archive, f"{tweaks}/SkeuseForce.dylib", (tmp / "SkeuseForce.dylib").read_bytes(), 0o755)
-    add(archive, f"{tweaks}/SkeuseForce.plist", (HERE / "SkeuseForce.plist").read_bytes())
+    for tweak in ("SkeuseForce", "SkeuseCanvas"):
+        add(archive, f"{tweaks}/{tweak}.dylib", (tmp / f"{tweak}.dylib").read_bytes(), 0o755)
+        add(archive, f"{tweaks}/{tweak}.plist", (HERE / f"{tweak}.plist").read_bytes())
     lib = "libSkeuSECompat.dylib"
     subprocess.run(["bash", str(HERE.parents[1] / "compat" / "build_compat.sh"), str((tmp / lib).resolve())], check=True)
     add(archive, f"usr/lib/{lib}", (tmp / lib).read_bytes(), 0o755)
