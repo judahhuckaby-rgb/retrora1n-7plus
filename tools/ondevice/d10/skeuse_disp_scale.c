@@ -65,6 +65,7 @@ static volatile uint32_t g_hooked_mask;
 static void *volatile g_scaled_fb[4];
 
 /* debug log: touch LOG_PATH, restart backboardd, read it. Bounded so it can't fill the disk. */
+#ifdef DISP_SCALE_DEBUG
 static int g_logfd = -2;
 static volatile int g_lognum;
 static void dlog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -94,6 +95,9 @@ static void dlog(const char *fmt, ...) {
     buf[n++] = '\n';
     write(g_logfd, buf, n);
 }
+#else
+#define dlog(...) ((void)0)
+#endif
 
 static inline int is_d10_phys_size(float w, float h) {
     for (unsigned i = 0; i < sizeof k_panels / sizeof k_panels[0]; i++) {
@@ -145,10 +149,14 @@ static int w_getsize(void *fb, float *sz) {
     return r;
 }
 
+#ifdef DISP_SCALE_DEBUG
 static void dump_surface(void *surf) {
+    static int done;                      /* once per process, even if DUMP_TRIGGER can't be deleted (sticky /var/tmp) */
+    if (done) return;
     int (*access_)(const char *, int) = (int (*)(const char *, int))dlsym(RTLD_DEFAULT, "access");
     if (!access_ || access_(DUMP_TRIGGER, 0) != 0) return;
     int (*unlink_)(const char *) = (int (*)(const char *))dlsym(RTLD_DEFAULT, "unlink");
+    done = 1;
     if (unlink_) unlink_(DUMP_TRIGGER);
     void *h = dlopen("/System/Library/PrivateFrameworks/IOSurface.framework/IOSurface", 1);
     if (!h) { dlog("dump: no IOSurface"); return; }
@@ -171,6 +179,7 @@ static void dump_surface(void *surf) {
     unlock(surf, 1, 0);
     dlog("dump: %s (fd=%d)", path, fd);
 }
+#endif
 
 static int w_swaplayer(void *fb, int layer, void *surf,
                        uint32_t s0, uint32_t s1, uint32_t s2, uint32_t s3,
@@ -178,7 +187,9 @@ static int w_swaplayer(void *fb, int layer, void *surf,
                        uint32_t flags) {
     dlog("swap fb=%p layer=%d surf=%p src=(%.1f,%.1f %.1fx%.1f) dst=(%.1f,%.1f %.1fx%.1f) flags=0x%x phys=%.0fx%.0f",
          fb, layer, surf, u2f(s0), u2f(s1), u2f(s2), u2f(s3), u2f(d0), u2f(d1), u2f(d2), u2f(d3), flags, g_phys_w, g_phys_h);
+#ifdef DISP_SCALE_DEBUG
     if (surf && layer == 0) dump_surface(surf);
+#endif
     if (surf && should_scale_fb(fb) && g_phys_w > 0.0f) {
         float dx = u2f(d0), dy = u2f(d1), dw = u2f(d2), dh = u2f(d3);
         if (dw > 0.0f && dh > 0.0f) {
