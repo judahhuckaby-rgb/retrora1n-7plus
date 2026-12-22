@@ -41,7 +41,7 @@ DFU_PID = 0x1227
 PONGO_PID = 0x4141
 CHIP_ID = 0x8010
 BOARDS = model.BDIDS
-USB_WATCH_SECONDS = 180
+USB_WATCH_SECONDS = 45   # the start that worked showed up after 10 s; the others hang at "Booting" for good
 GIVE_UP = "Stuck? Press Ctrl-C to give up on this try and start it again."
 REPLUG = "Unplug the cable, plug it back in, then enter DFU again."
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -452,7 +452,7 @@ def _wait_for_normal_usb(before, log, timeout=USB_WATCH_SECONDS):
     log("Timed out waiting for iPhone USB.")
     return False
 
-def boot(cache, log=print, offline=False, attempts=8):
+def boot(cache, log=print, offline=False, attempts=25):
     """Boot the installed iOS 6 from DFU. Needed after every restart; several tries are normal."""
     cache = Path(cache).resolve()
     turdus = prepare_turdus(cache, offline)

@@ -34,12 +34,14 @@ MESSAGES = (
     ("Setting up /private/var", "Getting the iPhone's storage ready"),
     ("Booting (try", "Starting iOS 6"),
 )
-# During a try the restore tool talks too. Of its lines, only these say something new.
-RESTORE_MESSAGES = (
+# During a try the other tools talk too. Of their lines, only these say something new.
+TRY_MESSAGES = (
     ("Waiting for device to enter restore mode", "Waiting for restore mode",
      "This is where it gets stuck most often.\nIt normally takes about 20 seconds. After a minute, press the button."),
     ("Connected to com.apple.mobile.restored", "Copying iOS to the iPhone",
      "It's past the part that gets stuck. This takes a few minutes."),
+    ("USB: none", "Waiting for iOS 6",
+     "This is where it gets stuck most often, with \"Booting\" on the iPhone.\nWhen it works, it takes about 10 seconds. Expect to need several tries."),
 )
 FINISHED = {
     "build": ("iOS 6 is ready", "Next, put it on the iPhone."),
@@ -201,7 +203,7 @@ class Window(tk.Tk):
     def progress(self, percent):
         if percent is None:
             self.bar.configure(mode="indeterminate")
-            self.bar.start(12)
+            self.bar.start(100)   # faster steps keep half a processor core busy
         else:
             self.bar.stop()
             self.bar.configure(mode="determinate", value=percent)
@@ -260,7 +262,7 @@ class Window(tk.Tk):
             self.say("Put the iPhone in DFU mode", "That try didn't work, which is normal. Unplug the cable, plug it back in, "
                      "and do this again." if self.failed_try else "This lets the Mac talk to it directly.", dfu=True)
         elif self.trying and not tries:
-            for start, headline, words in RESTORE_MESSAGES:
+            for start, headline, words in TRY_MESSAGES:
                 if line.startswith(start):
                     self.say(headline, self.trying + words)
         else:
