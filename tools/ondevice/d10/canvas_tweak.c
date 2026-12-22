@@ -55,15 +55,28 @@ static id swap(const char *c, const char *m, int is_class, void *imp) {   /* ret
 
 static float c_w, c_h;     /* the canvas in points */
 static float g_w, g_h;     /* the screen this app is told about: the canvas, or 320x568 for the ones below */
-static Rect sw_bounds(id self, id cmd) { (void)self; (void)cmd; Rect r = { 0, 0, g_w, g_h }; return r; }
-static Rect sw_appframe(id self, id cmd) { (void)self; (void)cmd; Rect r = { 0, 20.0f, g_w, g_h - 20.0f }; return r; }
+
+/* ---- the screen size ---- UIKit takes it from three places, and all of them have to agree or an app falls back to the
+ * iPhone 5's size as soon as another screen slides in: GSMainScreenPointSize (through a pointer of UIKit's own),
+ * UIScreen's _bounds, filled in by -_computeMetrics and read directly by -_applicationFrameForInterfaceOrientation:, and
+ * the "classic" mark of an app that SpringBoard thinks was not made for this screen. */
+static Size told_size(void) { Size s = { g_w, g_h }; return s; }
+static int sw_no(id self, id cmd) { (void)self; (void)cmd; return 0; }
+static void (*o_setclassic)(id, id, int);
+static void sw_setclassic(id self, id cmd, int on) { (void)on; o_setclassic(self, cmd, 0); }
+static void (*o_metrics)(id, id);
+static void sw_metrics(id self, id cmd) {
+    o_metrics(self, cmd);
+    id v = ivar_get(cls("UIScreen"), "_bounds");
+    if (!v || !((int)(intptr_t)msg(self, sel("_isMainScreen")) & 0xff)) return;
+    Rect r = { 0, 0, g_w, g_h };
+    *(Rect *)((char *)self + ivar_off(v)) = r;
+}
 
 /* ---- apps drawn for exactly one screen ---- Their artwork and numbers only fit 320x568, so they are told they have an
- * iPhone 5 and every window is enlarged to the canvas. UIKit asks GSMainScreenPointSize for the size, through a pointer
- * of its own. Every window hangs in a "transform layer" that turns points into the screen's pixels; that is where the
+ * iPhone 5 and every window is enlarged to the canvas. Every window hangs in a "transform layer" that turns points into the screen's pixels; that is where the
  * enlarging goes, as iPhone apps are zoomed on an iPad. backboardd converts touches through the same layer. */
-static const char *const k_fixed[] = { "/Calculator.app/", "/MobileNotes.app/", "/Weather.app/", "/Compass.app/", "/VoiceMemos.app/", "/MobileTimer.app/" };
-static Size fixed_size(void) { Size s = { 320.0f, 568.0f }; return s; }
+static const char *const k_fixed[] = { "/Calculator.app/", "/MobileNotes.app/", "/Weather.app/", "/Compass.app/", "/VoiceMemos.app/", "/MobileTimer.app/", "/Camera.app/" };
 static void (*o_layer)(id, id);
 static void sw_layer(id self, id cmd) {
     o_layer(self, cmd);
@@ -102,7 +115,6 @@ static int fixed_init(const char *exe) {
     int fixed = 0;
     for (unsigned i = 0; i < sizeof k_fixed / sizeof *k_fixed; i++) if (exe && strstr(exe, k_fixed[i])) fixed = 1;
     if (!fixed) return 0;
-    if (!replace_pointer("/UIKit.framework/UIKit", dlsym(RTLD_DEFAULT, "GSMainScreenPointSize"), (void *)fixed_size)) return 0;
     o_layer = (void (*)(id, id))swap("UIWindow", "_updateTransformLayer", 0, (void *)sw_layer);
     return 1;
 }
@@ -247,7 +259,22 @@ static id sw_pin(id self, id cmd, int style, int o, int emergency) {
     return self;
 }
 
+/* Pictures made for the tall screen are called NAME-568h; SpringBoardUI makes the ending from the real height once and
+ * keeps it. It is asked for the first time with an iPhone 5's height, or "-667h" would find nothing. */
+static void (*o_launched)(id, id, id);
+static void sw_launched(id self, id cmd, id app) {
+    id (*suffix)(void) = (id (*)(void))dlsym(RTLD_DEFAULT, "SBFullscreenImageNameModifierSuffix");
+    id screen = msg(cls("UIScreen"), sel("mainScreen")), v = ivar_get(cls("UIScreen"), "_bounds");
+    if (suffix && screen && v) {
+        Rect *r = (Rect *)((char *)screen + ivar_off(v)), real = *r, tall = { 0, 0, 320.0f, 568.0f };
+        *r = tall; suffix(); *r = real;
+    }
+    o_launched(self, cmd, app);
+}
+
 static void springboard_init(void) {
+    o_launched = (void (*)(id, id, id))swap("SpringBoard", "applicationDidFinishLaunching:", 0, (void *)sw_launched);
+    swap("SBApplication", "isClassic", 0, (void *)sw_no);
     swap("SBIconListView", "iconRowsForInterfaceOrientation:", 1, (void *)sw_rows);
     if (c_w > 400.0f) swap("SBIconListView", "iconColumnsForInterfaceOrientation:", 1, (void *)sw_cols);
     o_dock = (void *)swap("SBDockIconListView", "_updateForOrientation:duration:", 0, (void *)sw_dock);
@@ -277,8 +304,10 @@ static void canvas_init(void) {
     if (!cls("UIScreen")) return;
     int fixed = fixed_init(exe);
     g_w = fixed ? 320.0f : c_w; g_h = fixed ? 568.0f : c_h;
-    swap("UIScreen", "bounds", 0, (void *)sw_bounds);
-    swap("UIScreen", "applicationFrame", 0, (void *)sw_appframe);
+    replace_pointer("/UIKit.framework/UIKit", dlsym(RTLD_DEFAULT, "GSMainScreenPointSize"), (void *)told_size);
+    o_metrics = (void (*)(id, id))swap("UIScreen", "_computeMetrics", 0, (void *)sw_metrics);
+    o_setclassic = (void (*)(id, id, int))swap("UIApplication", "_setIsClassic:", 0, (void *)sw_setclassic);
+    swap("UIApplication", "_isClassic", 0, (void *)sw_no);
     if (fixed) return;                       /* the enlarged iPhone 5 keyboard already fits */
     keyboard_init();
     if (exe && strstr(exe, "/SpringBoard.app/")) springboard_init();

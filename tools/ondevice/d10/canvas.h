@@ -4,7 +4,9 @@
    lay out for it. Settings (com.skeuse.plus, key "canvas"): 0 = 640x1136 (iPhone 5), 1 = 750x1334 (iPhone 6),
    2 = 828x1472 (iPhone 6 Plus). For trials, CANVAS_TRIAL holds "INDEX BOOTSECONDS" and only counts until a restart. */
 #include "plus_prefs.h"
+#ifndef CANVAS_TRIAL
 #define CANVAS_TRIAL "/private/var/tmp/skeuse_canvas_trial"
+#endif
 
 static void canvas_size_at(const char *prefs_path, const char *trial_path, float *w, float *h) {
     static const float px[3][2] = { { 640.0f, 1136.0f }, { 750.0f, 1334.0f }, { 828.0f, 1472.0f } };

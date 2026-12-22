@@ -16,12 +16,13 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// The Touch ID page, opened from Settings > iPhone 7 Plus. PreferenceLoader only opens pages that live in a preference
-// bundle, so the row in plus_settings.plist carries the id SKTOUCHID and the page is made here.
+// Settings > iPhone 7 Plus > Experimental, and the Touch ID page inside it. PreferenceLoader only opens pages that live in
+// a preference bundle, so the row in plus_settings.plist carries the id SKEXPERIMENTAL and the pages are made here.
 #import "SKPreferences.h"
 #import "SKEnrollController.h"
 #import "../common/SKTouchIDClient.h"
 #import <objc/runtime.h>
+#include <dlfcn.h>
 
 static BOOL SKPasscodeOn(void) {
     Class c = NSClassFromString(@"MCProfileConnection");
@@ -127,7 +128,7 @@ static NSString *SKNextName(void) {
 - (void)addFinger:(PSSpecifier *)s {
     if (SKPasscodeOn()) {   // the SEP refuses to enroll without proof of the passcode, which isn't passed on yet
         [[[[UIAlertView alloc] initWithTitle:@"Turn Off Your Passcode First"
-                                     message:@"A fingerprint can only be added while the passcode is off, in General > Passcode Lock."
+                                     message:@"A fingerprint can only be added while the passcode is off, in Experimental > Passcode Lock."
                                     delegate:nil cancelButtonTitle:@"OK" otherButtonTitles:nil] autorelease] show];
         return;
     }
@@ -146,10 +147,58 @@ static NSString *SKNextName(void) {
 - (void)setParentController:(id)c;
 - (id)rootController;
 @end
+// ---------- Experimental: what can break apps or keep the phone from starting ----------
+@interface SKExperimentalController : PSListController
+@end
+@implementation SKExperimentalController
+- (id)specifiers {
+    if (_specifiers) return _specifiers;
+    NSArray *items = [NSArray arrayWithObjects:
+        [NSDictionary dictionaryWithObjectsAndKeys:@"PSGroupCell", @"cell", @"Screen Space", @"label",
+            @"More room makes everything smaller so more fits. Some apps may not fit or may look wrong. The screen goes black for a few seconds while it changes.", @"footerText", nil],
+        [NSDictionary dictionaryWithObjectsAndKeys:@"PSSegmentCell", @"cell", @"com.skeuse.plus", @"defaults", @"canvas", @"key", [NSNumber numberWithInt:0], @"default",
+            @"com.skeuse.plus/changed", @"PostNotification",
+            [NSArray arrayWithObjects:[NSNumber numberWithInt:0], [NSNumber numberWithInt:1], [NSNumber numberWithInt:2], nil], @"validValues",
+            [NSArray arrayWithObjects:@"Standard", @"More", @"Most", nil], @"validTitles", nil],
+        [NSDictionary dictionaryWithObjectsAndKeys:@"PSGroupCell", @"cell",
+            @"Unlock with your fingerprint. Some apps may not work right with it.", @"footerText", nil],
+        [NSDictionary dictionaryWithObjectsAndKeys:@"PSLinkCell", @"cell", @"Touch ID", @"label", @"SKTOUCHID", @"id", nil],
+        [NSDictionary dictionaryWithObjectsAndKeys:@"PSGroupCell", @"cell",
+            @"Warning: a passcode can cause a boot loop. Turn it off before you restart or shut down, and don't let the battery run out while it's on.", @"footerText", nil],
+        // General's own Passcode Lock row: DevicePINPane asks for the passcode before PasscodeLockController opens
+        [NSDictionary dictionaryWithObjectsAndKeys:@"PSLinkListCell", @"cell", @"Passcode Lock", @"label", @"PasscodeLockController", @"detail",
+            @"DevicePINController", @"customControllerClass", @"DevicePINPane", @"pane", @"passcodeLockEnabled:", @"get", [NSNumber numberWithInt:0], @"mode",
+            @"SKPASSCODE", @"id", nil], nil];
+    NSArray *(*parse)(NSDictionary *, id, id, NSString *, NSBundle *, NSString **, NSString **, id, NSMutableArray **) = dlsym(RTLD_DEFAULT, "SpecifiersFromPlist");
+    NSArray *s = parse ? parse([NSDictionary dictionaryWithObject:items forKey:@"items"], nil, self, @"General", [NSBundle mainBundle], NULL, NULL, self, NULL) : nil;
+    _specifiers = [(s ?: [NSArray array]) retain];
+    self.title = @"Experimental";
+    return _specifiers;
+}
+- (id)passcodeLockEnabled:(PSSpecifier *)s { return SKPasscodeOn() ? @"On" : @"Off"; }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self reloadSpecifiers]; }
+@end
+
+// General loses its Passcode Lock row to the page above.
+static id (*o_general)(id, SEL);
+static id hk_general(PSListController *self, SEL _cmd) {
+    NSArray *all = o_general(self, _cmd);
+    Class lock = objc_getClass("PasscodeLockController");
+    Ivar iv = class_getInstanceVariable([PSListController class], "_specifiers");
+    NSArray **slot = iv ? (NSArray **)((char *)self + ivar_getOffset(iv)) : NULL;
+    if (!lock || !slot || *slot != all) return all;
+    NSMutableArray *kept = [NSMutableArray array];
+    for (PSSpecifier *s in all) if (s->detailControllerClass != lock) [kept addObject:s];
+    if (kept.count != all.count) { [*slot release]; *slot = [kept copy]; }
+    return *slot;
+}
+
 static id (*o_controller)(id, SEL, id);
 static id hk_controller(PSListController *self, SEL _cmd, PSSpecifier *s) {
-    if (![[s propertyForKey:@"id"] isEqual:@"SKTOUCHID"]) return o_controller(self, _cmd, s);
-    SKTouchIDListController *c = [[[SKTouchIDListController alloc] init] autorelease];
+    id which = [s propertyForKey:@"id"];
+    Class page = [which isEqual:@"SKTOUCHID"] ? [SKTouchIDListController class] : [which isEqual:@"SKEXPERIMENTAL"] ? [SKExperimentalController class] : Nil;
+    if (!page) return o_controller(self, _cmd, s);
+    PSListController *c = [[[page alloc] init] autorelease];
     [c setRootController:[self rootController]];
     [c setParentController:self];
     [c setSpecifier:s];
@@ -158,4 +207,11 @@ static id hk_controller(PSListController *self, SEL _cmd, PSSpecifier *s) {
 __attribute__((constructor)) static void init(void) {
     Method m = class_getInstanceMethod(objc_getClass("PSListController"), @selector(controllerForSpecifier:));
     if (m) o_controller = (id (*)(id, SEL, id))method_setImplementation(m, (IMP)hk_controller);
+    Class g = objc_getClass("GeneralController");
+    Method gm = g ? class_getInstanceMethod(g, @selector(specifiers)) : NULL;
+    if (gm) {   // on General alone, never on a class it inherits from
+        o_general = (id (*)(id, SEL))method_getImplementation(gm);
+        if (!class_addMethod(g, @selector(specifiers), (IMP)hk_general, method_getTypeEncoding(gm)))
+            method_setImplementation(gm, (IMP)hk_general);
+    }
 }
