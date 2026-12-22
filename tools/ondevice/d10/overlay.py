@@ -105,6 +105,7 @@ def hardware_files(archive, tmp, donor, stage):
     for plist in ("com.skeuse.sleepwatch.plist", "com.skeuse.uihealth.plist", "com.skeuse.homebtn.plist"):
         add(archive, f"System/Library/LaunchDaemons/{plist}", (HERE / plist).read_bytes())
     add(archive, "usr/libexec/skeuse_homebtn", (tmp / "skeuse_homebtn").read_bytes(), 0o755)
+    add(archive, "Library/PreferenceLoader/Preferences/iPhone7Plus.plist", (HERE / "plus_settings.plist").read_bytes())
     lib = "libSkeuSECompat.dylib"
     subprocess.run(["bash", str(HERE.parents[1] / "compat" / "build_compat.sh"), str((tmp / lib).resolve())], check=True)
     add(archive, f"usr/lib/{lib}", (tmp / lib).read_bytes(), 0o755)

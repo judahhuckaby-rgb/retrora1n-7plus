@@ -19,7 +19,11 @@
 	<key>RunAtLoad</key>
 	<true/>
 	<key>ThrottleInterval</key>
-	<integer>5</integer>
+	<integer>2</integer>
+	<key>WatchPaths</key>
+	<array>
+		<string>/private/var/mobile/Library/Preferences/com.skeuse.plus.plist</string>
+	</array>
 	<key>StandardErrorPath</key>
 	<string>/var/log/skeuse_homebtn.log</string>
 	<key>StandardOutPath</key>

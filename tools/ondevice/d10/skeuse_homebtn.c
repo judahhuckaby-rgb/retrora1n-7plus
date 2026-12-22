@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include "plus_prefs.h"
 
 typedef const void *CFTypeRef;
 typedef const void *CFStringRef;
@@ -318,6 +319,9 @@ int main(int argc, char **argv) {
     if (argc > 3) {
         enable_multi = atoi(argv[3]) ? 1 : 0;
     }
+    const void *prefs = plus_prefs_load(PLUS_PREFS_PATH);   /* Settings page wins over the job's arguments */
+    option = plus_prefs_int(prefs, "homeClickStyle", option, 1, 3);
+    boost_pct = plus_prefs_int(prefs, "homeClickStrength", boost_pct, 25, 100);
     int feel = option - 1;
     int variant = option;
     int loaded = setup_maggie_haptics(variant, boost_pct);
